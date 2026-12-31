@@ -52,7 +52,7 @@ export function chateauPage(o) {
 
   // ---------- Le guide ----------
   const G = document.getElementById('guide'); let plie = false, avant = null;
-  const FAIRE = { pompes: o.pompes, chateau: () => o.go('chateau'), four: () => { o.go('chateau'); voir('four'); }, recruter: () => o.go('armee', 'recruter'), attaquer: o.cible, niveau: () => { o.go('chateau'); voir('niveau'); } };
+  const FAIRE = { pompes: o.pompes, chateau: () => o.go('chateau'), four: () => { o.go('chateau'); voir('four'); }, recruter: () => o.go('armee', 'recruter'), echelle: () => o.go('armee', 'siege'), attaquer: o.cible, niveau: () => { o.go('chateau'); voir('niveau'); } };
   function guide() {
     const m = me(), n = m?.guide || 0; if (!m) { G.hidden = true; avant = null; return; } if (avant !== null && n > avant) { toast(n >= MISSIONS.length ? 'Tu sais tout faire, capitaine ! À toi de jouer.' : 'Mission réussie !', 'good'); sfx.piece(); plie = false; } avant = n;
     const M = MISSIONS[n], c = m.castle < CASTLE_MAX && CASTLES[m.castle + 1]; if (!M && !c) { G.hidden = true; return; } G.hidden = false; G.classList.toggle('plie', plie || !M);

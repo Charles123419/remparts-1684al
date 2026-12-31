@@ -34,8 +34,8 @@ test('attaque : protection, soldats en défense, un seul siège à la fois', () 
   assert.deepEqual(g.orders(w.a.id, b.id, [], true).res, r, 'finir deux fois ne change rien');
 });
 test('une victoire pille un quart des pompes et protège le vaincu', () => {
-  const w = world(), g = w.g; w.wait(21 * MIN); w.b.pts = 40; w.b.defense = { rempart: {}, porte: {}, donjon: {} }; g.setDefense(w.a.id, {});
-  const b = g.startAttack(w.a.id, w.b.id, [{ side: 'sud', n: { soldat: 4, mousquetaire: 2 } }]), r = g.orders(w.a.id, b.id, [{ t: 0, k: 'entrer', u: [0, 1, 2, 3, 4, 5] }], true).res;
+  const w = world(), g = w.g; w.wait(21 * MIN); w.b.pts = 40; w.b.defense = { rempart: {}, porte: {}, donjon: {} }; g.setDefense(w.a.id, {}); w.a.echelles = 1;
+  const b = g.startAttack(w.a.id, w.b.id, [{ side: 'sud', n: { soldat: 4, mousquetaire: 2 }, e: 1 }]), r = g.orders(w.a.id, b.id, [{ t: 0, k: 'entrer', u: [0, 1, 2, 3, 4, 5] }], true).res;
   assert.equal(r.win, true); assert.equal(r.loot, 10); assert.equal(w.b.pts, 30); assert.equal(w.a.pts, 10); assert.equal(w.b.shieldUntil, w.now() + 20 * MIN);
 });
 test('on peut protéger un voisin pour 5 pompes', () => { const w = world(); w.wait(21 * MIN); assert.throws(() => w.g.protect(w.a.id, w.b.id), /manque/); w.a.pts = 6; w.g.protect(w.a.id, w.b.id); assert.equal(w.a.pts, 1); assert.equal(w.b.shieldUntil, w.now() + 20 * MIN); });
@@ -79,6 +79,6 @@ test('une partie de la première version continue', () => {
   const h = new Game({ data: JSON.parse(JSON.stringify(data)) }), me = h.viewMe(a.id); assert.equal(me.pts, 33); assert.ok(me.army.soldat >= 9 && me.army.cavalier >= 2); assert.ok(flagOk(me.flag)); assert.equal(me.train.soldat, 2); assert.equal(me.train.mortier, 1); assert.equal(me.log[0].b, undefined); h.setDefense(a.id, { rempart: {}, porte: { soldat: 2 }, donjon: {} });
 });
 test('des soldats libérés rejoignent le vainqueur d’un fort de brigands, sans dépasser la place', () => {
-  const w = world(), g = w.g, n = Object.values(g.p).find(p => p.npc && p.castle === 1); w.a.four = 9; w.a.army = { soldat: 12, mousquetaire: 7, tambour: 1 }; n.defense = { rempart: {}, porte: {}, donjon: {} }; g.setDefense(w.a.id, {}); const b = g.startAttack(w.a.id, n.id, [{ side: 'sud', n: { soldat: 12, mousquetaire: 7, tambour: 1 } }]), r = g.orders(w.a.id, b.id, [{ t: 0, k: 'entrer', u: Array.from({ length: 20 }, (_, i) => i) }], true).res;
+  const w = world(), g = w.g, n = Object.values(g.p).find(p => p.npc && p.castle === 1); w.a.four = 9; w.a.echelles = 2; w.a.army = { soldat: 12, mousquetaire: 7, tambour: 1 }; n.defense = { rempart: {}, porte: {}, donjon: {} }; g.setDefense(w.a.id, {}); const b = g.startAttack(w.a.id, n.id, [{ side: 'sud', n: { soldat: 12, mousquetaire: 7, tambour: 1 }, e: 2 }]), r = g.orders(w.a.id, b.id, [{ t: 0, k: 'entrer', u: Array.from({ length: 20 }, (_, i) => i) }], true).res;
   assert.equal(r.win, true); assert.ok(r.join > 0 && r.join <= 4); assert.ok(count(w.a.army) <= CASTLES[1].cap); assert.equal(count(w.a.army), 20 - count(r.A.dead) + r.join);
 });

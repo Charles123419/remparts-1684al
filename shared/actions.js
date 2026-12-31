@@ -5,6 +5,7 @@ export const actions = g => ({
   seance: id => g.startSession(id),
   pompes: (id, b) => g.reps(id, b.reps),
   recruter: (id, b) => ({ me: g.recruit(id, b.type, b.n) }),
+  echelles: (id, b) => ({ me: g.buyLadders(id, b.n) }),
   entrainer: (id, b) => ({ me: g.train(id, b.type) }),
   armer: (id, b) => ({ me: g.chooseArm(id, b.type, b.arme) }),
   drapeau: (id, b) => ({ me: g.setFlag(id, b.flag, b.color) }),

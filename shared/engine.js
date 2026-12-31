@@ -1,6 +1,6 @@
 // Le monde du jeu : joueurs, armées, protections, attaques. Aucune dépendance (ni réseau, ni disque) :
 // le serveur s'en sert pour tout le monde, et la démo solo s'en sert dans le navigateur.
-import { PROTECT_REPS, PROTECT_MS, NPC_TRUCE_MS, LOOT_SHARE, LOOT_MAX, WOUNDED, MAX_GROUPS, START, UNITS, TYPES, ARMS, TRAIN_COST, CASTLES, POSTS, POST_KEYS, COLORS, SAVOIRS, CLAN, CASTLE_MAX, FOURS, FOUR_MAX, MATERIAUX, fourPour, freeArms, cleanFlag, defaultFlag, count, defenders, power } from './rules.js';
+import { PROTECT_REPS, PROTECT_MS, NPC_TRUCE_MS, LOOT_SHARE, LOOT_MAX, WOUNDED, MAX_GROUPS, START, UNITS, TYPES, ARMS, TRAIN_COST, CASTLES, POSTS, POST_KEYS, COLORS, SAVOIRS, CLAN, CASTLE_MAX, FOURS, FOUR_MAX, MATERIAUX, ECHELLE, MAX_BELIERS, hommes, fourPour, freeArms, cleanFlag, defaultFlag, count, defenders, power } from './rules.js';
 import { replay, MAX_TICKS, ORDER_KINDS } from './sim.js';
 import { GameError, no, int, type } from './base.js';
 import { clans } from './clans.js';
@@ -12,7 +12,7 @@ export { GameError };
 const ones = () => Object.fromEntries(TYPES.map(t => [t, 1]));
 
 const BATTLE_TIMEOUT = 15 * 60 * 1000, MAX_ORDERS = 1500, LOG_MAX = 20;
-const VERSION = 4, MAX_FRIENDS = 60;
+const VERSION = 5, MAX_FRIENDS = 60;
 const BRIGANDS = ['Fort des Corbeaux', 'Camp du Loup Gris', 'Tour du Gué', 'Fort de la Main Noire', 'Nid du Vautour', 'Moulin Brûlé', 'Fort du Vieux Chêne', 'Repaire du Borgne', 'Bastide des Ronces', 'Fort du Pendu', 'Butte aux Renards', 'Château de Rouillé'];
 
 // ---- Carte : les châteaux sont posés en spirale sur une grille hexagonale un peu irrégulière ----
@@ -42,7 +42,7 @@ export class Game {
   upgradeSaves() {
     for (const b of Object.values(this.battles)) if (!(b.setup.v >= 2)) { delete this.battles[b.id]; this.save('b:' + b.id, null); }
     for (const p of Object.values(this.p)) if (p.v !== VERSION) {
-      const v = p.v || 1; p.v = VERSION; if (v < 2) this.fromV1(p); if (!p.npc) { p.plan ??= ancien(p.castle); p.stock ??= 0; p.four ??= fourPour(count(p.army)); } this.put(p);
+      const v = p.v || 1; p.v = VERSION; if (v < 2) this.fromV1(p); if (!p.npc) { p.plan ??= ancien(p.castle); p.stock ??= 0; p.four ??= fourPour(count(p.army)); if (v < 5 && !p.bot) p.echelles ??= 2; } this.put(p);
     }
   }
   fromV1(p) {
@@ -92,7 +92,7 @@ export class Game {
   // ---------- Ce que voit un joueur ----------
   viewMe(id) {
     const p = this.me(id), now = this.now(), b = p.block, live = b.n && now - b.start < PROTECT_MS, g = avance(p); if (g !== (p.guide || 0)) { p.guide = g; this.put(p); }
-    return { ...p, block: { n: live ? b.n : 0, until: live ? b.start + PROTECT_MS : 0 }, power: power(p.army, p.train, p.castle), besieged: this.besieged(id), cap: this.capOf(p), logis: this.logis(p), pain: FOURS[p.four].pain, menace: this.menaceOn(id), tag: this.clanOf(id)?.tag || null, clanFlag: this.clanOf(id)?.flag || null, away: this.awayTroops(id), guests: this.guests(id).map(({ p: q, n }) => ({ id: q.id, name: q.name, color: q.color, flag: q.flag, arms: q.arms, n })), attacking: this.attackOf(id)?.id || null, live: !!this.attackOf(id)?.live, now };
+    return { ...p, block: { n: live ? b.n : 0, until: live ? b.start + PROTECT_MS : 0 }, power: power(p.army, p.train, p.castle), besieged: this.besieged(id), cap: this.capOf(p), logis: this.logis(p), pain: FOURS[p.four].pain, menace: this.menaceOn(id), tag: this.clanOf(id)?.tag || null, clanFlag: this.clanOf(id)?.flag || null, away: this.awayTroops(id), echellesOut: this.laddersOut(id), guests: this.guests(id).map(({ p: q, n }) => ({ id: q.id, name: q.name, color: q.color, flag: q.flag, arms: q.arms, n })), attacking: this.attackOf(id)?.id || null, live: !!this.attackOf(id)?.live, now };
   }
   viewMap(id) {
     const now = this.now(), mine = new Set(this.me(id).friends), my = this.p[id].clan, G = {}; for (const p of Object.values(this.p)) for (const a of p.aid || []) G[a.to] = (G[a.to] || 0) + count(a.n);
@@ -130,9 +130,17 @@ export class Game {
   pay(p, n) { if (p.pts < n) no(`Il te manque ${n - p.pts} pompe${n - p.pts > 1 ? 's' : ''}.`); p.pts -= n; }
   recruit(id, t, n) {
     const p = this.me(id); type(t); int(n, 160); if (!n) no('Choisis au moins un soldat.');
-    if (count(p.army) + n > this.capOf(p)) no(this.logis(p) < count(p.army) + n ? `Ton château ne peut loger que ${this.logis(p)} hommes. Agrandis-le !` : `Ta boulangerie ne nourrit que ${FOURS[p.four].pain} soldats. Améliore-la !`);
+    if (t === 'belier') { if ((p.army.belier || 0) + n > MAX_BELIERS) no(`Tu ne peux garder que ${MAX_BELIERS} béliers.`); }
+    else if (hommes(p.army) + n > this.capOf(p)) no(this.logis(p) < hommes(p.army) + n ? `Ton château ne peut loger que ${this.logis(p)} hommes. Agrandis-le !` : `Ta boulangerie ne nourrit que ${FOURS[p.four].pain} soldats. Améliore-la !`);
     this.pay(p, UNITS[t].cost * n); p.army[t] = (p.army[t] || 0) + n; this.put(p); return this.viewMe(id);
   }
+  /** Acheter des échelles. */
+  buyLadders(id, n) {
+    const p = this.me(id), have = p.echelles || 0; int(n, ECHELLE.max); if (!n) no('Choisis au moins une échelle.'); if (have + n > ECHELLE.max) no(`Tu ne peux garder que ${ECHELLE.max} échelles.`);
+    this.pay(p, ECHELLE.cost * n); p.echelles = have + n; this.put(p); return this.viewMe(id);
+  }
+  /** Échelles déjà promises à un assaut ou parties en bataille. */
+  laddersOut(id) { const b = this.attackOf(id), me = b?.parts ? b.parts.findIndex(q => q.id === id) : 0; let n = 0; for (const g of b?.setup.groups || []) if ((g.own || 0) === me) n += g.e || 0; for (const g of this.rallyOf(id)?.parts.find(q => q.id === id).groups || []) n += g.e || 0; return n; }
   train(id, t) {
     const p = this.me(id); type(t); const l = p.train[t] || 1; if (l >= 5) no('Niveau maximum atteint.');
     if (this.attackOf(id)) no('Attends la fin de ton attaque.');
@@ -169,7 +177,7 @@ export class Game {
   }
   setDefense(id, d) {
     const p = this.me(id), out = {}, away = this.awayTroops(id);
-    for (const post of POST_KEYS) { out[post] = {}; for (const t of TYPES) { const n = int(d?.[post]?.[t] ?? 0); if (!n) continue; if (POSTS[post].ban.includes(t)) no(`${UNITS[t].plural} : impossible sur les remparts.`); out[post][t] = n; } }
+    for (const post of POST_KEYS) { out[post] = {}; for (const t of TYPES) { const n = int(d?.[post]?.[t] ?? 0); if (!n) continue; if (POSTS[post].ban.includes(t)) no(t === 'belier' ? 'Un bélier ne sert qu’à attaquer.' : `${UNITS[t].plural} : impossible sur les remparts.`); out[post][t] = n; } }
     const tot = defenders(out); for (const t of TYPES) if ((tot[t] || 0) + (away[t] || 0) > (p.army[t] || 0)) no('Tu n’as pas assez de soldats.');
     p.defense = out; this.put(p); return this.viewMe(id);
   }
@@ -215,7 +223,7 @@ export class Game {
     for (const o of list) {
       if (!Number.isInteger(o?.t) || o.t < last || o.t > MAX_TICKS || !ORDER_KINDS.includes(o.k) || !Array.isArray(o.u) || o.u.length > 100) no('Ordre invalide.');
       last = o.t; const c = { t: o.t, k: o.k, u: o.u.filter(Number.isInteger) };
-      if (o.k === 'aller') { if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) no('Ordre invalide.'); c.x = o.x; c.z = o.z; } if (o.k === 'cible') c.b = o.b;
+      if (o.k === 'aller') { if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) no('Ordre invalide.'); c.x = o.x; c.z = o.z; } if (o.k === 'cible' || o.k === 'grimper' && Number.isInteger(o.b)) c.b = o.b;
       b.orders.push(c);
     }
     if (done) return { res: this.resolve(b), me: this.viewMe(id) };
@@ -230,6 +238,8 @@ export class Game {
     const sum = l => { const t = { dead: {}, hurt: {} }; for (const q of l) for (const k of ['dead', 'hurt']) for (const u in q[k]) t[k][u] = (t[k][u] || 0) + q[k][u]; return t; };
     const pa = W.reduce((n, v) => n + v, 0) || 1, G = b.setup.allies || [], pd = power(defenders(b.setup.def), b.setup.trainD, b.setup.castle) + G.reduce((n, a) => n + power(defenders(a.def), a.train, 0), 0);
     const LA = P.map((q, i) => kill(q, r.by.A[i], WOUNDED.A)), LD = [kill(o, r.by.D[0], WOUNDED.D), ...G.map((a, i) => { const q = this.p[a.id], l = kill(q, r.by.D[i + 1], WOUNDED.D), h = q?.aid?.find(h => h.to === o.id); if (h) { for (const t in l.dead) { h.n[t] -= l.dead[t]; if (!(h.n[t] > 0)) delete h.n[t]; } if (!count(h.n)) q.aid = q.aid.filter(x => x !== h); } return l; })];
+    // Toute l'armée est tombée : l'ennemi garde les échelles.
+    if (r.why === 'decime') P.forEach((q, i) => { const n = b.setup.groups.reduce((s, g) => s + ((g.own || 0) === i ? g.e || 0 : 0), 0); if (n && !q.npc && q.bot !== 'seigneur') q.echelles = Math.max(0, (q.echelles || 0) - n); });
     let loot = 0, gA, gD, join = 0, held = false, stars = 0; const team = P.length > 1;
     if (r.win) {
       // Battre plus fort que soi rapporte beaucoup de gloire ; écraser un petit, presque rien.
@@ -241,7 +251,7 @@ export class Game {
     // Chacun touche une part du butin selon les soldats qu'il a amenés.
     let left = loot; const parts = P.map((q, i) => {
       const cut = i === P.length - 1 ? left : Math.min(left, Math.round(loot * W[i] / pa)); left -= cut; q.pts += cut; const g = r.win ? (team ? Math.max(1, Math.ceil(gA * .7)) : gA) : -Math.min(q.glory, 2); q.glory += g; let k = 0;
-      if (r.win && o.npc && !o.fort) { k = Math.max(0, Math.min(Math.ceil((2 + o.castle * 2) / P.length), this.capOf(q) - count(q.army))); q.army.soldat = (q.army.soldat || 0) + k; join += k; } return { id: q.id, name: q.name, loot: cut, gA: g, join: k, A: LA[i] };
+      if (r.win && o.npc && !o.fort) { k = Math.max(0, Math.min(Math.ceil((2 + o.castle * 2) / P.length), this.capOf(q) - hommes(q.army))); q.army.soldat = (q.army.soldat || 0) + k; join += k; } return { id: q.id, name: q.name, loot: cut, gA: g, join: k, A: LA[i] };
     });
     const sign = b.clan ? b.attName : p.name; if (!o.npc) o.glory += gD; stars = this.warScore(b, o, r.win); if (r.win) held = this.conquer(b, o); if (o.bot || p.bot) this.apres(b, o, r.win); if (!o.npc) this.trimDefense(o);
     b.res = { win: r.win, why: r.why, ticks: r.ticks, loot, join, gA: parts[0].gA, gD, A: sum(LA), D: sum(LD), at: now, ...(held && { held }), ...(stars && { stars }), ...(b.parts && { parts }), ...(G.length && { allies: G.map((a, i) => ({ id: a.id, name: a.name, ...LD[i + 1] })) }) };

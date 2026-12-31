@@ -26,11 +26,11 @@ export const UNITS = {
   mousquetaire: { name: 'Mousquetaire', plural: 'Mousquetaires', cost: 8, hp: 70, dmg: 30, range: 24, cd: 3.6, speed: 3.0, bld: .1, wall: 0, ranged: true, shot: 'balle', acc: .85,
                   desc: 'Tire de loin. Redoutable sur les remparts, fragile au corps à corps.' },
   sapeur:       { name: 'Sapeur', plural: 'Sapeurs', cost: 10, hp: 120, dmg: 15, range: 2.3, cd: 1.1, speed: 3.1, bld: 3.4, wall: .5, cav: 1,
-                  desc: 'Tablier de cuir et gros bras : il défonce les portes.' },
+                  desc: 'Gros bras : près d’un bélier, il le fait frapper plus fort. Avec une masse, il troue les murs.' },
   tambour:      { name: 'Tambour', plural: 'Tambours', cost: 10, hp: 80, dmg: 7, range: 2.0, cd: 1.3, speed: 3.2, bld: .1, wall: 0, cav: 1, aura: 9,
                   desc: 'Il donne du courage à tous les soldats autour de lui.' },
   grenadier:    { name: 'Grenadier', plural: 'Grenadiers', cost: 12, hp: 110, dmg: 34, range: 11, cd: 3.8, speed: 3.0, bld: 2.6, wall: 1.6, splash: 2.4, ranged: true, shot: 'grenade',
-                  desc: 'Ses grenades font sauter les portes et percent les murs.' },
+                  desc: 'Ses grenades fauchent les défenseurs et font tomber les tours.' },
   tireur:       { name: 'Tireur d’élite', plural: 'Tireurs d’élite', cost: 14, hp: 70, dmg: 46, range: 34, cd: 5.4, speed: 3.1, bld: .1, wall: 0, ranged: true, shot: 'balle', acc: .97,
                   desc: 'Un chasseur au canon rayé. Il touche presque à coup sûr, de très loin.' },
   cavalier:     { name: 'Cavalier', plural: 'Cavaliers', cost: 15, hp: 210, dmg: 30, range: 2.6, cd: 1.0, speed: 7.5, bld: .15, wall: 0, cav: 1, chg: 2, mount: true,
@@ -42,7 +42,9 @@ export const UNITS = {
   canon:        { name: 'Canon', plural: 'Canons', cost: 25, hp: 170, dmg: 80, range: 46, cd: 5.5, speed: 1.6, bld: 2.6, wall: 3, splash: 2, ranged: true, shot: 'boulet', min: 6, big: true,
                   desc: 'Lent, mais il ouvre des brèches dans les murs à très longue distance.' },
   mortier:      { name: 'Mortier', plural: 'Mortiers', cost: 35, hp: 170, dmg: 85, range: 58, cd: 8.5, speed: 1.3, bld: 2, wall: 1.1, splash: 4.6, ranged: true, shot: 'bombe', min: 14, lob: true, big: true,
-                  desc: 'Ses bombes passent par-dessus les murs et tombent dans la cour.' }
+                  desc: 'Ses bombes passent par-dessus les murs et tombent dans la cour.' },
+  belier:       { name: 'Bélier', plural: 'Béliers', cost: 15, hp: 420, dmg: 110, range: 3.6, cd: 2.4, speed: 2.7, bld: 2.2, wall: 0, arm: .7, big: true, belier: true,
+                  desc: 'Un gros tronc ferré sous un toit, sur 4 roues. Lui seul casse les portes.' }
 };
 export const TYPES = Object.keys(UNITS);
 
@@ -51,15 +53,15 @@ export const TYPES = Object.keys(UNITS);
 export const ARMS = {
   soldat: {
     pique:      { name: 'Pique', cost: 0, range: 3, cav: 2, desc: 'Longue. Frappe deux fois plus fort les cavaliers.' },
-    hallebarde: { name: 'Hallebarde', cost: 15, dmg: 17, cav: 1.4, bld: .95, desc: 'Plus de dégâts, et mord bien dans les portes.' },
+    hallebarde: { name: 'Hallebarde', cost: 15, dmg: 17, cav: 1.4, bld: .95, desc: 'Un fer lourd : plus de dégâts à chaque coup.' },
     epee:       { name: 'Épée et rondache', cost: 20, range: 2.1, arm: .72, desc: 'Le bouclier arrête plus d’un quart des coups.' } },
   mousquetaire: {
     mousquet:   { name: 'Mousquet à mèche', cost: 0, desc: 'Lourd et sûr. L’arme de l’armée du Roi.' },
     fusil:      { name: 'Fusil à silex', cost: 25, cd: 2.9, dmg: 28, range: 25, desc: 'Tire plus vite et un peu plus loin.' },
     baionnette: { name: 'Fusil à baïonnette', cost: 30, dmg: 28, mel: 17, hp: 80, desc: 'Se défend au corps à corps au lieu de subir.' } },
   sapeur: {
-    hache:      { name: 'Hache', cost: 0, desc: 'Fend les portes en quelques coups.' },
-    masse:      { name: 'Masse', cost: 15, dmg: 14, bld: 2.6, wall: 2, desc: 'Moins forte sur le bois, mais elle casse la pierre.' },
+    hache:      { name: 'Hache', cost: 0, desc: 'Solide et rapide, pour se battre au pied des murs.' },
+    masse:      { name: 'Masse', cost: 15, dmg: 14, bld: 2.6, wall: 2, desc: 'Elle casse les murs, coup après coup.' },
     petard:     { name: 'Pétard', cost: 30, dmg: 60, range: 3.4, cd: 7.5, bld: 5, wall: 3, splash: 3, ranged: true, shot: 'petard', desc: 'Une charge de poudre posée au pied du mur. Énorme.' } },
   tambour: {
     tambour:    { name: 'Tambour', cost: 0, buf: 'atk', desc: 'Autour de lui, tes hommes frappent 12 % plus fort.' },
@@ -85,11 +87,22 @@ export const ARMS = {
     mitraille:  { name: 'Mitraille', cost: 45, dmg: 52, range: 21, cd: 5, splash: 4.4, bld: .4, wall: .2, shot: 'mitraille', desc: 'Fauche des rangs entiers de près. Inutile sur la pierre.' } },
   mortier: {
     bombe:      { name: 'Bombes', cost: 0, desc: 'Une grosse explosion au milieu de la cour.' },
-    incendiaire:{ name: 'Pots à feu', cost: 50, dmg: 32, fire: 9, desc: 'Le sol brûle pendant 7 secondes.' } }
+    incendiaire:{ name: 'Pots à feu', cost: 50, dmg: 32, fire: 9, desc: 'Le sol brûle pendant 7 secondes.' } },
+  belier: {
+    tronc:      { name: 'Tronc ferré', cost: 0, desc: 'Un chêne entier, avec une tête en fer.' },
+    tete:       { name: 'Tête de bronze', cost: 25, dmg: 150, desc: 'Plus lourde : les portes tombent plus vite.' } }
 };
 export const armOf = (type, arm) => Object.hasOwn(ARMS[type], arm || '') ? arm : Object.keys(ARMS[type])[0];
 export const freeArms = () => Object.fromEntries(TYPES.map(t => [t, armOf(t)]));
-const STATS = {}, VIDE = { hp: 0, dmg: 0, range: 0, cd: 1, speed: 0, bld: 0, wall: 0, cav: undefined, ranged: false, shot: undefined, acc: undefined, mel: 0, splash: 0, chg: undefined, arm: undefined, aura: 0, buf: undefined, min: 0, lob: false, big: false, mount: false, sweep: 0, fire: 0 };
+const STATS = {}, VIDE = { hp: 0, dmg: 0, range: 0, cd: 1, speed: 0, bld: 0, wall: 0, cav: undefined, ranged: false, shot: undefined, acc: undefined, mel: 0, splash: 0, chg: undefined, arm: undefined, aura: 0, buf: undefined, min: 0, lob: false, big: false, mount: false, sweep: 0, fire: 0, belier: false };
+/** Les échelles : portées par les hommes à pied, on les garde d'une bataille à l'autre. */
+export const ECHELLE = { cost: 4, max: 12 };
+/** Les bouches à nourrir et à loger : un bélier n'est qu'une machine, il attend dans la cour. */
+export const MAX_BELIERS = 5, hommes = n => count(n) - (n?.belier || 0);
+/** Peut-il faire un trou dans un mur ? */
+export const perceMur = d => d.wall >= 1 && d.type !== 'grenadier';
+/** Peut-il monter à une échelle (et la porter) ? */
+export const aPied = t => !UNITS[t].mount && !UNITS[t].big;
 /** Chiffres d'un soldat avec son arme. */
 export const statsOf = (type, arm) => { const a = armOf(type, arm); return STATS[type + a] ??= Object.freeze({ ...VIDE, ...UNITS[type], ...ARMS[type][a], name: UNITS[type].name, desc: UNITS[type].desc, cost: UNITS[type].cost, type, arme: a }); };
 export const AURA = { atk: 1.12, def: .85 };
@@ -115,9 +128,9 @@ export const CASTLES = [null,
 export const CASTLE_MAX = 5, FORT_MIN = 6, FORT_MAX = 8;
 
 export const POSTS = {
-  rempart: { name: 'Remparts', desc: 'Tirent de haut et sont bien abrités.', ban: ['cavalier', 'dragon', 'mortier'] },
-  porte:   { name: 'Porte',    desc: 'Bloquent l’ennemi dès que la porte cède.', ban: [] },
-  donjon:  { name: 'Donjon',   desc: 'Dernière ligne, autour du drapeau.', ban: [] }
+  rempart: { name: 'Remparts', desc: 'Tirent de haut et sont bien abrités.', ban: ['cavalier', 'dragon', 'mortier', 'belier'] },
+  porte:   { name: 'Porte',    desc: 'Bloquent l’ennemi dès que la porte cède.', ban: ['belier'] },
+  donjon:  { name: 'Donjon',   desc: 'Dernière ligne, autour du drapeau.', ban: ['belier'] }
 };
 export const POST_KEYS = Object.keys(POSTS);
 export const SIDES = { sud: 'Devant la porte', ouest: 'Côté ouest', est: 'Côté est', nord: 'Derrière le château' };

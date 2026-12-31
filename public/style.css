@@ -127,3 +127,12 @@ body[data-vue=carte] #guide{top:auto;bottom:calc(98px + var(--b))}body[data-vue=
 @media(max-height:520px){#guide p{display:none}#guide{top:calc(66px + var(--t))}}
 @media(max-width:700px){body:has(#sheet:not([hidden])) #guide:not(.plie){grid-template-columns:1fr auto;gap:0 10px;padding:8px 10px 8px 13px}body:has(#sheet:not([hidden])) #guide:not(.plie)>*{grid-column:1}body:has(#sheet:not([hidden])) #guide>p,body:has(#sheet:not([hidden])) #guide>.jauge,body:has(#sheet:not([hidden])) #guide>.g-x{display:none}body:has(#sheet:not([hidden])) #guide>b{font-size:19px}body:has(#sheet:not([hidden])) #guide>.main{grid-column:2;grid-row:1/3;margin:0;min-height:44px;font-size:16px;padding:6px 12px;max-width:128px;line-height:1.1}
 .apercu #guide,body:has(#sheet:not([hidden])) #guide.plie{display:none}#toasts{top:calc(152px + var(--t))}.outils small{display:none}.outils{gap:5px;padding-inline:8px}.outils button,.choix button{padding:7px 9px;font-size:15px}.outils button{min-height:46px}}
+
+.seg:has(>:nth-child(5)){gap:2px}.seg:has(>:nth-child(5)) button{padding:8px 3px;font-size:15px}@media(max-width:700px){.seg:has(>:nth-child(5)) button{font-size:14px}}
+/* Siège : le message de l'officier, et l'avertissement avant de partir */
+.b-cri{position:absolute;left:50%;bottom:calc(166px + var(--b));transform:translateX(-50%);width:min(620px,calc(100vw - 24px));background:var(--bg);border:2px solid #ffb347;border-radius:16px;padding:14px 18px;display:grid;grid-template-columns:auto 1fr;column-gap:14px;row-gap:6px;animation:cri .3s ease-out}.b-cri canvas{grid-row:1/span 3;width:112px;height:140px;margin:-6px -6px 0 -10px;align-self:center}.b-cri>:not(canvas){grid-column:2}.b-cri>.row{grid-column:1/-1!important}
+.b-cri>b{color:#ffb347;font-size:15px}.b-cri p{margin:0;font:23px/1.2 Fell,serif}.b-cri small{opacity:.85;font-size:15px}.b-cri .row button{flex:1 1 auto}
+.sig.cri{--g:#ffb347}.box.alerte{outline:2px solid #ffb347}.box.alerte>b{color:#ffb347}
+@keyframes cri{from{opacity:0;transform:translate(-50%,10px)}}
+@media(max-width:700px){.b-cri{padding:10px 14px;bottom:calc(152px + var(--b))}.b-cri p{font-size:20px}.b-cri canvas{width:96px;height:120px}}
+@media(prefers-reduced-motion:reduce){.b-cri{animation:none}}

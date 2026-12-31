@@ -32,11 +32,11 @@ export class Bots {
     if (p.bati !== p.castle) { p.bati = p.castle; const k = (this.all(p.bot).indexOf(p) + 4) % 4, n = TAILLE[p.castle] / PAS; p.plan = MODELES[['carre', 'octogone', 'avantcour', n > 7 ? 'double' : 'carre'][k]].f(n, 'p'); p.plan.fosse = Math.min(3, p.castle - 1); garnir(p.plan, p.castle, ['boulangerie', 'maison', 'puits', 'maison', 'nichoir'], k + 3); }
     const cap = Math.floor(CASTLES[p.castle].cap * .8), home = { rempart: {}, porte: {}, donjon: {} }, away = g.awayTroops(p.id); p.army = {};
     for (const t of TYPES) { const n = Math.round((PARTS[t] || 0) * cap); if (!n || (UNITS[t].castle || 1) > p.castle) continue; const h = Math.floor(n * .4); p.army[t] = n + (away[t] || 0); if (h) home[autoPost(t)][t] = h; }
-    p.defense = home; for (const t of TYPES) p.train[t] = Math.max(p.train[t], Math.min(5, p.castle)); g.put(p);
+    p.army.belier = 1 + (p.castle > 3) + (away.belier || 0); p.echelles = 2 + p.castle * 2; p.defense = home; for (const t of TYPES) p.train[t] = Math.max(p.train[t], Math.min(5, p.castle)); g.put(p);
   }
   free(p, k = 1) { const g = this.g, d = defenders(p.defense), a = g.awayTroops(p.id), o = {}; for (const t of TYPES) { const n = Math.floor(((p.army[t] || 0) - (d[t] || 0) - (a[t] || 0)) * k); if (n > 0) o[t] = n; } return o; }
   /** Trois bataillons : la mêlée, les tireurs, l'artillerie. */
-  groups(p, k) { const n = this.free(p, k), by = [{}, {}, {}]; for (const t in n) by[UNITS[t].big ? 2 : UNITS[t].ranged && t !== 'grenadier' ? 1 : 0][t] = n[t]; return by.filter(x => count(x)).map(x => ({ side: 'sud', n: x })); }
+  groups(p, k) { const n = this.free(p, k), by = [{}, {}, {}]; for (const t in n) by[t === 'belier' ? 0 : UNITS[t].big ? 2 : UNITS[t].ranged && t !== 'grenadier' ? 1 : 0][t] = n[t]; const L = by.filter(x => count(x)).map(x => ({ side: 'sud', n: x })), e = Math.max(0, (p.echelles || 0) - this.g.laddersOut(p.id)); if (L[0] && e) L[0].e = Math.min(e, 6); return L; }
   say(p, txt) { try { this.g.chat(p.id, txt); } catch {} }
   tick() {
     const g = this.g, now = g.now(); if (now - this.last < 500) return; this.last = now;

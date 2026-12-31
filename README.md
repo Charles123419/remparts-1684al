@@ -46,15 +46,27 @@ Sans `DATABASE_URL`, les comptes disparaissent à chaque redémarrage du site.
 | 5 pompes | ton fort est protégé 20 minutes |
 | Soldat 5, mousquetaire 8, sapeur 10, tambour 10, grenadier 12, tireur d'élite 14 | infanterie |
 | Cavalier 15, dragon 18, garde du Roi 20, canon 25, mortier 35 | cavalerie, élite, artillerie |
+| Échelle 4, bélier 15 | pour entrer dans un château fermé |
 | Armes : de 15 à 50 | achetées une fois pour tous les soldats d'un type |
 | Château : 30, 50, 80, 120 ou 160 places | selon le niveau |
 | Château : 25, 50, 90, 150 | niveaux 2 à 5 : un domaine plus grand, plus de tours, et 60 % du prix rendus en matériaux |
 | Victoire | tu pilles 25 % des pompes non dépensées du vaincu (40 au maximum) |
 | Défaite | ton château reste debout et il est protégé 20 minutes |
 
+### Entrer dans un château
+
+Un château fermé ne s'ouvre pas à la main. Il faut :
+
+- un **bélier** à 4 roues, seul à pouvoir casser une porte (un sapeur à côté le fait frapper plus fort) ;
+- ou des **échelles** : les hommes à pied passent par-dessus le mur. On touche le mur où grimper, ou on ordonne « Grimper » ;
+- ou une brèche : canons et mortiers trouent les murs, lentement.
+
+Sans rien de tout cela, le soldat le plus gradé du front prévient son joueur à l'écran et l'armée recule à l'abri. L'écran de préparation avertit aussi avant le départ.
+Les échelles se gardent d'une bataille à l'autre, sauf si toute l'armée tombe. Les batailles commencées avant cette règle (`setup.v < 5`) se terminent avec l'ancienne.
+
 ### Construire son château
 
-Dans **Château**, chaque amélioration (niveau, murs, tours, taille, porte, fossé, boulangerie) tient sur une ligne : on touche, on voit le résultat en 3D avec le prix, puis on construit. Six missions guident les nouveaux joueurs.
+Dans **Château**, chaque amélioration (niveau, murs, tours, taille, porte, fossé, boulangerie) tient sur une ligne : on touche, on voit le résultat en 3D avec le prix, puis on construit. Sept missions guident les nouveaux joueurs.
 
 Pour tout placer soi-même : **Château > Ouvrir le chantier**. Tout s'y fait au doigt ou à la souris, dans la vue 3D.
 

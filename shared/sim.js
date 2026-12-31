@@ -1,14 +1,16 @@
 // Moteur de bataille. Il est DÉTERMINISTE : mêmes données + mêmes ordres = même résultat.
 // Le joueur le fait tourner sur son écran, puis le serveur rejoue les ordres pour vérifier.
 // Donc ici : pas de Math.random, pas de sin/cos (ils varient d'un navigateur à l'autre).
-import { TYPES, CASTLES, SIDES, MAX_GROUPS, AURA, FIRE_S, statsOf, lvlMul } from './rules.js';
+import { TYPES, UNITS, CASTLES, SIDES, MAX_GROUPS, AURA, FIRE_S, statsOf, lvlMul, perceMur } from './rules.js';
 import { Terrain, batiments, KEEP, TAILLE, FOSSES, TOURS } from './plan.js';
 
 export const TICK = 0.1;
 export const MAX_TICKS = 3600;           // 6 minutes
 export const CAPTURE_S = 6;
 export const FIELD = 94;                 // au-delà, on a quitté le champ de bataille
-export const ORDER_KINDS = ['tenir', 'aller', 'charger', 'entrer', 'cible', 'replier'];
+export const ORDER_KINDS = ['tenir', 'aller', 'charger', 'entrer', 'cible', 'replier', 'grimper'];
+const GRADE = ['tambour', 'soldat', 'mousquetaire', 'sapeur', 'grenadier', 'tireur', 'dragon', 'cavalier', 'garde'];   // du moins au plus important
+export const MONTEE = 34, DESCENTE = 9;   // temps pour grimper à une échelle, puis pour sauter dans la cour (en dixièmes de seconde)
 
 const sq = Math.sqrt;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -21,11 +23,12 @@ const GATE_HW = 2.3;
 const SIDE_N = { sud: [0, 1], nord: [0, -1], est: [1, 0], ouest: [-1, 0] };
 
 const FLY = { balle: 0, boulet: 45, mitraille: 60, grenade: 11, bombe: 15 };   // vitesse des projectiles en m/s
-const ORDER_A = ['soldat', 'garde', 'sapeur', 'tambour', 'cavalier', 'dragon', 'mousquetaire', 'tireur', 'grenadier', 'canon', 'mortier'], ORDER_R = ['mousquetaire', 'tireur', 'canon', 'grenadier', 'garde', 'soldat', 'sapeur', 'tambour'];
+const ORDER_A = ['soldat', 'garde', 'sapeur', 'tambour', 'cavalier', 'dragon', 'mousquetaire', 'tireur', 'grenadier', 'canon', 'mortier', 'belier'], ORDER_R = ['mousquetaire', 'tireur', 'canon', 'grenadier', 'garde', 'soldat', 'sapeur', 'tambour'];
 
 /** setup = { seed, castle, def:{rempart,porte,donjon}, trainD, armsD, groups:[{side, n:{type:nb}}], trainA, armsA } ; arms = {type: arme}
  *  À plusieurs : allies = [{def, train, arms, boost}] défendent aussi le château ; chaque bataillon peut avoir own (numéro du joueur), train, arms, boost.
  *  plan = le château dessiné par son joueur (voir plan.js) ; sans plan, c'est le château carré des brigands et des forteresses de clan.
+ *  v = version des règles : avant la 5, tout le monde pouvait casser les portes ; depuis, il faut un bélier (ou des échelles : e dans un bataillon).
  *  boost = [force, vie] (savoirs du clan). Chaque soldat garde le numéro de son propriétaire dans u.own. */
 export class Sim {
   constructor(setup) {
@@ -33,7 +36,7 @@ export class Sim {
     this.c = CASTLES[setup.castle]; const S = this.S = setup.plan ? TAILLE[setup.castle] : this.c.s, neuf = setup.v !== 3;   // v3 : batailles commencées avant les grands domaines
     this.keep = { x: 0, z: setup.plan ? KEEP.z : -S * .38, r: this.c.keep || 2.6 + setup.castle * .5 }; this.G = null;
     this.flag = { x: 0, z: this.keep.z + this.keep.r + 2.6 };
-    this.tick = 0; this.units = []; this.shots = []; this.events = []; this.fires = []; this.open = []; this.capture = 0; this.over = null;
+    this.tick = 0; this.units = []; this.shots = []; this.events = []; this.fires = []; this.open = []; this.siege = !(setup.v < 5); this.prise = this.siege ? 10 : CAPTURE_S; this.echelles = []; this.cri = {}; this.capture = 0; this.over = null;
     this.buildCastle(); if (this.G && neuf) this.S = Math.max(12, Math.ceil(this.G.H)); this.loin = neuf ? Math.min(66, this.S + 28) : this.S + 28; this.placeDefenders(); this.placeAttackers();
     this.hadDef = this.units.some(u => u.side === 'D');
   }
@@ -61,7 +64,7 @@ export class Sim {
     this.units.push({ id: this.units.length, side, own: w.own || 0, type, d, lvl, hp, max: hp, dmg: d.dmg * m * (w.boost?.[0] || 1), x, z, px: x, pz: z, hx: 0, hz: side === 'A' ? -1 : 1,
       // Toutes les fiches ont exactement les mêmes champs : le moteur JavaScript va alors quatre fois plus vite.
       moved: false, hitT: null, atkT: null, deadT: null, mel: false, fx: 0, fz: 0, stuck: 0, post: '', home: null, wside: '', group: -1, wall: -1, cov: .6, wx: x, wz: z, kx: 0, kz: 0, wt: -1,
-      cd: d.cd * this.rand(), alive: true, gone: false, high: false, order: 'tenir', bid: -1, tx: x, tz: z, run: 0, still: 0, atkB: 1, defB: 1, foe: null, tgt: null, ...extra });
+      cd: d.cd * this.rand(), alive: true, gone: false, high: false, order: 'tenir', bid: -1, tx: x, tz: z, run: 0, still: 0, atkB: 1, defB: 1, foe: null, tgt: null, ech: false, but: null, esc: -1, el: null, pas: -1, ...extra });
   }
 
   placeDefenders() {
@@ -107,10 +110,12 @@ export class Sim {
       const side = SIDES[g.side] ? g.side : 'sud', [nx, nz] = SIDE_N[side];
       const list = []; for (const t of ORDER_A) for (let n = 0; n < (g.n[t] || 0); n++) list.push(t);
       const off = used[side] || 0, cols = big ? 26 : this.loin > 60 && this.G ? 22 : list.length > 40 ? 16 : 12, w = { own: g.own || 0, train: g.train || trainA, arms: g.arms || armsA, boost: g.boost || boostA }; used[side] = off + Math.ceil(list.length / cols) * 2.2 + (big ? .6 : 2);
+      const pieds = list.filter(t => !UNITS[t].mount && !UNITS[t].big).length, ne = this.siege ? Math.min(g.e || 0, pieds) : 0, pas = ne ? pieds / ne : 0; let p = 0, mis = 0;   // les porteurs d'échelle, bien répartis
       list.forEach((t, k) => {
         const inRow = Math.min(cols, list.length - Math.floor(k / cols) * cols);
         const a = (k % cols - (inRow - 1) / 2) * 2, d = this.loin + off + Math.floor(k / cols) * 2.2;
-        this.spawn('A', t, w, nx * d + nz * a, nz * d - nx * a, { group: gi, hx: -nx, hz: -nz });
+        const ech = !UNITS[t].mount && !UNITS[t].big && mis < ne && p++ >= Math.floor(mis * pas); if (ech) mis++;
+        this.spawn('A', t, w, nx * d + nz * a, nz * d - nx * a, { group: gi, hx: -nx, hz: -nz, ech });
       });
     });
   }
@@ -123,7 +128,7 @@ export class Sim {
     if (!us.length) return;
     let x = +o.x, z = +o.z; const b = this.b[o.b];
     if (o.k === 'aller' && !(Number.isFinite(x) && Number.isFinite(z))) return;
-    if (o.k === 'cible' && !b?.alive) return;
+    if (o.k === 'cible' && !b?.alive) return; if (this.siege) for (const u of us) { u.but = null; this.cri[u.own] = -999; }
     if (o.k === 'aller') {
       x = clamp(x, -FIELD + 4, FIELD - 4); z = clamp(z, -FIELD + 4, FIELD - 4);
       // On se range en lignes, face au centre du château
@@ -136,7 +141,7 @@ export class Sim {
       });
       return;
     }
-    for (const u of us) { u.order = o.k; u.bid = o.k === 'cible' ? b.id : -1; u.tx = u.x; u.tz = u.z; u.foe = u.tgt = null; }
+    for (const u of us) { u.order = o.k; u.bid = o.k === 'cible' ? b.id : o.k === 'grimper' && b?.alive && b.kind === 'mur' ? b.id : -1; u.tx = u.x; u.tz = u.z; u.foe = u.tgt = null; }
   }
 
   // ---------- Déplacements ----------
@@ -149,6 +154,91 @@ export class Sim {
     if (!this.G) return this.b[0]; const G = this.G, D = G.versDrapeau(true, false, this.flag.x, this.flag.z); let k = G.pied(D, u.x, u.z), n = 0; if (k < 0) return this.b.find(b => b.kind === 'porte' && b.alive) || null;
     while (D[k] > 0 && n++ < 400) { if (G.gate[k] >= 0) return this.b[G.gate[k]]; k = G.bas(D, k); if (k < 0) break; } return null;
   }
+  // ---------- Entrer dans un château fermé : bélier, échelles ou brèche ----------
+  /** Axe d'un mur ou d'une porte, dans les deux sortes de châteaux. */
+  axe(b) { return b.ux === undefined ? [b.nx ? 0 : 1, b.nx ? 1 : 0] : [b.ux, b.uz]; }
+  /** De quel côté de b est-on ? 1 = dehors, -1 = derrière. */
+  cote(u, b) { return (u.x - b.x) * b.nx + (u.z - b.z) * b.nz < 0 ? -1 : 1; }
+  /** Du côté où l'on grimpe à ce mur : 1 = le long de sa normale. Vu de dehors, toujours la face extérieure. */
+  face(u, b) { if (!this.G) return 1; if (!this.inside(u.x, u.z)) { const a = this.inside(b.x + b.nx * 2.2, b.z + b.nz * 2.2), c = this.inside(b.x - b.nx * 2.2, b.z - b.nz * 2.2); if (a !== c) return a ? -1 : 1; } return this.cote(u, b); }
+  /** Cet homme est-il du bon côté pour prendre cette échelle ? */
+  auPied(u, e) { const i = this.inside(u.x, u.z); if (i !== this.inside(e.x, e.z)) return false; const b = this.b[e.b]; return !i || (u.x - b.x) * e.nx + (u.z - b.z) * e.nz >= 0; }
+  /** Est-il derrière cette porte ? Alors il peut lever la barre et l'ouvrir. */
+  derriere(u, b) { return !u.d.big && this.inside(u.x, u.z) && this.cote(u, b) < 0; }
+  /** Les moyens d'entrer qu'il reste à l'armée. */
+  moyens(u) {
+    const m = { belier: false, pousse: false, trou: false, ech: false }; for (const v of this.units) if (v.side === 'A' && v.alive && !v.gone) { if (v.d.belier) { m.belier = true; if (v.order !== 'tenir' && v.order !== 'replier') m.pousse = true; } else if (perceMur(v.d)) m.trou = true; if (v.ech) m.ech = true; }
+    if (this.echelles.length) m.ech = true; return m;
+  }
+  /** Le soldat le plus important au front prévient son capitaine. */
+  crier(u, why) {
+    if (this.tick - (this.cri[u.own] ?? -999) < 200) return; this.cri[u.own] = this.tick; const f = this.flag; let o = null, bv = -1e9, bd = 0;
+    for (const v of this.units) if (v.side === 'A' && v.own === u.own && v.alive && !v.gone && !v.d.big && v.esc < 0) { const d = dist(v.x, v.z, f.x, f.z), c = GRADE.indexOf(v.type) - (d > dist(u.x, u.z, f.x, f.z) + 22 ? 100 : 0); if (c > bv || c === bv && d < bd) { bv = c; bd = d; o = v; } }
+    this.events.push({ e: 'bloque', u: (o || u).id, own: u.own, why });
+  }
+  /** On ne peut pas passer : on attend devant la porte, et on prévient. */
+  attendre(u, b) {
+    b = b || (this.G ? this.gateFor(u) : this.b[0].alive ? this.b[0] : null); if (!b) return false; const m = this.moyens(u), [ux, uz] = this.axe(b), s = this.cote(u, b), k = u.id * 7 % 10, l = (k < 5 ? -3.8 - k * 1.5 : 3.8 + (k - 5) * 1.5), e = (this.G && this.G.fosse ? 11 : 8) + u.id % 3 * 1.8;
+    const x = b.x + ux * l + b.nx * s * e, z = b.z + uz * l + b.nz * s * e, r = this.walk(u, x, z, 1.4), la = r !== false || dist(u.x, u.z, b.x, b.z) < 15;
+    if (la) { const why = m.pousse ? '' : m.belier ? 'belier' : u.order === 'cible' && m.ech ? 'porte' : m.trou ? 'trou' : m.ech ? (u.d.mount ? 'cheval' : '') : this.inside(u.x, u.z) ? 'deux' : 'rien'; if (why) this.crier(u, why); if (r !== false && why === 'rien' && s > 0) { u.order = 'aller'; u.bid = -1; u.tx = b.x + ux * l * 2 + b.nx * (30 + u.id % 4 * 2); u.tz = b.z + uz * l * 2 + b.nz * (30 + u.id % 4 * 2); u.fx = -b.nx; u.fz = -b.nz; return true; } /* ils reculent à l'abri en attendant */ if (r !== false && (why === 'rien' || why === 'deux' || why === 'porte')) u.order = 'tenir'; }
+    if (r !== false) { const f = this.foeOf(u); if (f) this.strike(u, f); else if (!u.moved) { u.hx = -b.nx * s; u.hz = -b.nz * s; } } return true;
+  }
+  /** Le mur debout le plus proche d'une porte : c'est là que les canons ouvrent une brèche. */
+  murPres(b) { let m = null, bd = Infinity; for (const w of this.b) if (w.kind === 'mur' && w.alive) { const d = dist(w.x, w.z, b.x, b.z); if (d < bd) { bd = d; m = w; } } return m; }
+  /** Passer malgré les murs, avec ce qu'on a. */
+  passer(u) {
+    if (!this.siege) return this.force(u); if (!this.shut(u)) return this.sortir(u);
+    const g = this.G ? this.gateFor(u) : this.b[0].alive ? this.b[0] : null; if (u.d.belier) return !!g && this.assault(u, g);
+    if (!u.d.mount && !u.d.big && this.grimpe(u)) return true;
+    if (g && this.derriere(u, g)) return this.assault(u, g); if (g && perceMur(u.d)) { const w = this.murPres(g); if (w && this.assault(u, w)) return true; }
+    return this.attendre(u, g);
+  }
+  /** Enfermé dans la cour : on ouvre la porte de l'intérieur. */
+  sortir(u) { const L = this.b.filter(b => b.kind === 'porte' && b.alive && this.derriere(u, b)).sort((a, b) => dist(u.x, u.z, a.x, a.z) - dist(u.x, u.z, b.x, b.z) || a.id - b.id); for (const b of L) if (this.assault(u, b)) return true; return false; }
+  /** Où poser une échelle, sur ce mur ou juste à côté, au plus près de (x, z) ? Jamais deux au même endroit, ni contre une tour. */
+  pied(u, b0, x, z) {
+    const G = this.G, i = this.inside(u.x, u.z); let best = null, bd = Infinity;
+    for (const b of this.b) {
+      if (b.kind !== 'mur' || !b.alive || b !== b0 && (dist(b.x, b.z, x, z) > 16 + b.hw || i && ((b.x - b0.x) * b0.nx + (b.z - b0.z) * b0.nz > .5 || (b.x - b0.x) * b0.nx + (b.z - b0.z) * b0.nz < -.5 || b.nx * b0.nx + b.nz * b0.nz < .99 && b.nx * b0.nx + b.nz * b0.nz > -.99))) continue;
+      const [ux, uz] = this.axe(b), s = this.face(u, b), n = Math.max(0, Math.floor((b.hw - .6) / .85));
+      for (let k = -n; k <= n; k++) {
+        const px = b.x + ux * k * .85, pz = b.z + uz * k * .85, o = { b: b.id, x: px + b.nx * s * 1.5, z: pz + b.nz * s * 1.5, lx: px - b.nx * s * 2.3, lz: pz - b.nz * s * 2.3, nx: b.nx * s, nz: b.nz * s }; let d = dist(o.x, o.z, x, z) + (b === b0 ? 0 : 1); if (d >= bd) continue;
+        if (this.inside(o.x, o.z) !== i || !i && !this.inside(o.lx, o.lz) || G && G.blk[G.at(o.lx, o.lz)] && G.dur[G.at(o.lx, o.lz)]) continue;
+        for (const t of this.b) if (t.kind === 'porte' && dist(t.x, t.z, px, pz) < (t.m === 'b' ? 4.6 : 7.6) || t.kind === 'tour' && t.alive && dist(t.x, t.z, px, pz) < 4.2) d += 40;   // le bord des tours : seulement s'il n'y a pas mieux
+        if (d < bd && this.echelles.some(e => dist(e.x, e.z, o.x, o.z) < 1.5) || d < bd && this.units.some(v => v !== u && v.ech && v.but && v.alive && dist(v.but.x, v.but.z, o.x, o.z) < 1.5)) d += 20;
+        if (d < bd) { bd = d; best = o; }
+      }
+    } return best;
+  }
+  /** Monter par les échelles : le porteur la dresse, les autres le suivent. false = pas d'échelle. */
+  grimpe(u) {
+    if (u.ech) {
+      if (u.but && !this.b[u.but.b].alive) u.but = null;
+      if (!u.but) { const w = this.b[u.bid]; if (u.order === 'grimper' && w?.alive && w.kind === 'mur') u.but = this.pied(u, w, u.x, u.z); else if (this.G) { const p = this.G.parDessus(u.x, u.z, this.flag.x, this.flag.z); if (p) u.but = this.pied(u, this.b[p.b], p.x, p.z); } else { let m = null, bd = Infinity; for (const b of this.b) if (b.kind === 'mur' && b.alive) { const [x, z] = this.bpoint(u, b), d = dist(u.x, u.z, x, z); if (d < bd) { bd = d; m = b; } } if (m) u.but = this.pied(u, m, u.x, u.z); } if (!u.but) return false; }
+      const r = this.walk(u, u.but.x, u.but.z, .7);
+      if (r === null) { if (u.bid >= 0) { u.bid = -1; u.but = null; return true; } return false; }
+      if (r) { this.echelles.push({ ...u.but, id: this.tick * 1000 + u.id, own: u.own, at: this.tick + 16, pret: this.tick + 16 }); u.ech = false; u.but = null; u.hx = 0 - this.echelles[this.echelles.length - 1].nx; u.hz = 0 - this.echelles[this.echelles.length - 1].nz; this.events.push({ e: 'echelle', x: u.x, z: u.z }); } return true;
+    }
+    let e = null, bd = Infinity; for (const q of this.echelles) { if (!this.auPied(u, q)) continue; const d = dist(u.x, u.z, q.x, q.z); if (d < bd) { bd = d; e = q; } }
+    if (e) {
+      if (bd < 2.6 && this.tick >= e.pret) { e.pret = this.tick + 5; u.el = e; u.esc = 0; u.x = e.x; u.z = e.z; return true; }
+      if (bd > 2.2 && this.walk(u, e.x, e.z, 1.6) === null) return false; const f = bd < 9 && this.foeOf(u); if (f && u.d.ranged) this.strike(u, f); return true;
+    }
+    // Un camarade porte une échelle : on le suit. S'il ne bouge pas, on la lui prend.
+    let p = null; bd = Infinity; for (const v of this.units) if (v.ech && v.side === 'A' && v.alive && !v.gone) { const d = dist(u.x, u.z, v.x, v.z) + (v.own === u.own ? 0 : 60); if (d < bd) { bd = d; p = v; } } if (!p) return false;
+    const actif = p.order !== 'tenir' && p.order !== 'replier' && p.order !== 'aller'; if (!actif && p.own === u.own && bd < 3) { p.ech = false; p.but = null; u.ech = true; return true; }
+    if (!actif && p.own !== u.own) return false; const c = actif && p.but || p, r = this.walk(u, c.x + (c.nx || 0) * 3, c.z + (c.nz || 0) * 3, actif ? 4 : 2); if (r === null) return false; if (r) { const f = this.foeOf(u); if (f) this.strike(u, f); } return true;
+  }
+  /** Sur l'échelle : on monte, on passe le mur, on saute dans la cour. */
+  monte(u) {
+    const e = u.el, f = ++u.esc; u.hx = -e.nx; u.hz = -e.nz; u.still = 0; if (f <= MONTEE) { u.x = e.x; u.z = e.z; return; }
+    const k = (f - MONTEE) / DESCENTE; u.x = e.x + (e.lx - e.x) * k; u.z = e.z + (e.lz - e.z) * k; if (f < MONTEE + DESCENTE) return;
+    u.esc = -1; u.el = null; u.but = null; u.tgt = u.foe = null; if (u.order === 'grimper') { u.order = 'entrer'; u.bid = -1; }
+    // Le dernier tire l'échelle derrière lui s'il reste un mur à passer.
+    const i = this.echelles.indexOf(e); if (i >= 0 && !u.ech && this.shut(u) && !this.units.some(v => v.side === 'A' && v.alive && !v.gone && !v.d.mount && !v.d.big && v !== u && (v.el === e || v.order !== 'tenir' && v.order !== 'replier' && dist(v.x, v.z, e.x, e.z) < 18 && this.auPied(v, e)))) { this.echelles.splice(i, 1); u.ech = true; }
+  }
+  /** Le bélier a fini : il libère le passage. */
+  garer(u) { let g = null, bd = Infinity; for (const b of this.b) if (b.kind === 'porte' && !b.alive) { const d = dist(u.x, u.z, b.x, b.z); if (d < bd) { bd = d; g = b; } } u.order = 'tenir'; if (!g || bd > 9) return; const [ux, uz] = this.axe(g), s = this.cote(u, g), c = (u.x - g.x) * ux + (u.z - g.z) * uz < 0 ? -1 : 1; u.order = 'aller'; u.bid = -1; u.tx = g.x + g.nx * s * 5.2 + ux * c * 6.5; u.tz = g.z + g.nz * s * 5.2 + uz * c * 6.5; u.fx = -g.nx * s; u.fz = -g.nz * s; }
   /** Force le passage : va démolir la porte qui barre la route. */
   force(u) { return this.assault(u, this.G ? this.gateFor(u) : this.b[0]); }
   /** Même travail que route(), dans un château dessiné. b = bâtiment visé. */
@@ -210,7 +300,7 @@ export class Sim {
     return best?.wp ?? null;
   }
   constrain(u, ox, oz) {
-    if (this.G) return this.G.retient(u, ox, oz);
+    if (this.G) return this.G.retient(u, ox, oz, u.pas >= this.tick);
     const S = this.S, was = this.inside(ox, oz);
     let open = null;
     for (const p of this.b) if (!p.alive && p.kind !== 'tour') {
@@ -269,6 +359,7 @@ export class Sim {
   }
   /** Ennemi à portée. On garde le même tant qu'il est valable : c'est plus naturel et bien plus rapide. */
   foeOf(u) {
+    if (u.d.belier) return null;
     const r = this.reach(u), k = (this.tick + u.id) % 5, f = u.foe;
     if (f && k && f.alive && !f.gone && this.canHit(u, f, r) < Infinity) return f;
     if (!f && k % 3) return null;
@@ -288,12 +379,15 @@ export class Sim {
     if (v.high) dmg *= v.cov; else if (v.still > 1.5) dmg *= .85;   // abrité / en position
     dmg *= (v.d.arm || 1) * v.defB;
     v.hp -= dmg; v.hitT = this.tick;
-    if (v.hp <= 0) { v.alive = false; v.deadT = this.tick; this.events.push({ e: 'mort', u: v.id }); }
+    if (v.hp <= 0) { v.alive = false; v.deadT = this.tick; this.events.push({ e: 'mort', u: v.id }); if (v.ech) this.releve(v); if (v.el) v.el = null; }
   }
+  /** Un porteur tombe : le camarade le plus proche ramasse l'échelle. */
+  releve(v) { v.ech = false; let p = null, bd = 16; for (const w of this.units) if (w.side === 'A' && w.own === v.own && w.alive && !w.gone && !w.ech && !w.d.mount && !w.d.big) { const d = dist(v.x, v.z, w.x, w.z); if (d < bd) { bd = d; p = w; } } if (p) { p.ech = true; p.but = v.but; } v.but = null; }
   damageB(b, dmg) {
     if (!b.alive || dmg <= 0) return; b.hp -= dmg; b.hitT = this.tick;
     if (b.hp <= 0) {
       b.hp = 0; b.alive = false; b.deadT = this.tick; if (b.kind !== 'tour') this.open.push(b); if (this.G) this.G.tombe(b); this.events.push({ e: 'ruine', b: b.id });
+      if (b.kind === 'mur' && this.echelles.length) { for (const u of this.units) if (u.el && u.el.b === b.id) { u.x = u.el.x; u.z = u.el.z; u.el = null; u.esc = -1; if (u.alive) this.hurt(u, 30); } this.echelles = this.echelles.filter(e => e.b !== b.id); }
       if (b.kind === 'mur') for (const u of this.units) if (u.alive && u.high && (this.G ? u.wall === b.id : u.wside === b.side)) {
         const l = this.lateral(b, u.x, u.z); if (this.G || l > -b.hw && l < b.hw) { u.high = false; u.post = 'donjon'; u.x -= b.nx * 2; u.z -= b.nz * 2; u.home = this.G ? [this.flag.x, this.flag.z] : [u.x * .5, this.flag.z + 1.5]; this.hurt(u, 45); }
       }
@@ -325,7 +419,9 @@ export class Sim {
   strikeB(u, b, tx, tz) {
     const d = dist(u.x, u.z, tx, tz) || 1; u.hx = (tx - u.x) / d; u.hz = (tz - u.z) / d;
     if (u.cd > 0) return; u.cd = u.d.cd * (.9 + .2 * this.rand()); u.atkT = this.tick; u.mel = false;
-    const dmg = u.dmg * u.atkB * (b.kind === 'mur' ? u.d.wall : u.d.bld) * (.9 + .2 * this.rand());
+    let dmg = u.dmg * u.atkB * (b.kind === 'mur' ? u.d.wall : u.d.bld) * (.9 + .2 * this.rand());
+    if (u.d.belier) { let n = 0; for (const v of this.units) if (v.type === 'sapeur' && v.side === u.side && v.alive && !v.gone && dist(v.x, v.z, u.x, u.z) < 9) n++; dmg *= 1 + .25 * Math.min(3, n); this.events.push({ e: 'belier', u: u.id, x: tx, z: tz }); this.damageB(b, dmg); return; }
+    if (this.siege && b.kind === 'porte') { this.events.push({ e: 'cogne', x: tx, z: tz }); this.damageB(b, b.max * .05); return; }   // de l'intérieur, on lève la barre
     if (u.d.ranged) {
       const T = this.fly(u, d);
       this.events.push({ e: 'tir', u: u.id, t: u.type, s: u.d.shot, x: u.x, z: u.z, tx, tz, bld: true, T });
@@ -339,9 +435,10 @@ export class Sim {
     return b.nx ? [b.x + b.nx * .8, b.z + l] : [b.x + l, b.z + b.nz * .8];
   }
   assault(u, b) {   // va démolir un bâtiment
-    if ((b.kind === 'mur' ? u.d.wall : u.d.bld) <= 0) b = this.G ? b?.kind === 'mur' ? this.gateFor(u) : b : this.b[0].alive ? this.b[0] : null;   // une pique ne perce pas la pierre
+    if (this.siege) { if (!b?.alive) return false; if (u.d.belier && b.kind !== 'porte') { b = this.G ? this.gateFor(u) : this.b[0].alive ? this.b[0] : null; if (!b) return false; } if (b.kind === 'porte' && !u.d.belier && !this.derriere(u, b)) { const w = perceMur(u.d) && this.murPres(b); if (!w) return this.attendre(u, b); b = w; } else if (b.kind === 'mur' && !perceMur(u.d)) return this.shut(u) && this.passer(u); }
+    else if ((b.kind === 'mur' ? u.d.wall : u.d.bld) <= 0) b = this.G ? b?.kind === 'mur' ? this.gateFor(u) : b : this.b[0].alive ? this.b[0] : null;   // une pique ne perce pas la pierre
     if (!b?.alive) return false;
-    const [x, z] = this.bpoint(u, b), d = dist(u.x, u.z, x, z), r = Math.max(u.d.ranged ? u.d.range * .92 : 2.6, 2.6);
+    const [x, z] = this.bpoint(u, b), d = dist(u.x, u.z, x, z), r = u.d.belier ? 3.6 : Math.max(u.d.ranged && !(this.siege && b.kind === 'porte') ? u.d.range * .92 : 2.6, 2.6);
     if (this.G) {
       if (d <= r && !(u.d.min && d < u.d.min) && this.G.vue(u.x, u.z, x, z, b)) { this.strikeB(u, b, x, z); return true; }
       if (d < 5 && b.kind !== 'tour') { const s = (u.x - b.x) * b.nx + (u.z - b.z) * b.nz < 0 ? -.7 : .7, px = x + b.nx * s, pz = z + b.nz * s; if (this.G.vue(u.x, u.z, px, pz)) { const e = dist(u.x, u.z, px, pz) || 1, q = Math.min(u.d.speed * TICK, e); u.x += (px - u.x) / e * q; u.z += (pz - u.z) / e * q; u.moved = true; u.run += q; return true; } }
@@ -354,42 +451,48 @@ export class Sim {
   }
 
   thinkA(u) {
+    if (u.el) return this.monte(u);
     const foe = this.foeOf(u);
     const inU = this.inside(u.x, u.z);
     switch (u.order) {
       case 'replier': {
         const d = dist(u.x, u.z, 0, 0) || 1;
         const w = this.walk(u, u.x / d * (FIELD + 6), inU ? FIELD + 6 : u.z / d * (FIELD + 6));
-        if (w === null) { if (foe) this.strike(u, foe); }
+        if (w === null) { if (foe) this.strike(u, foe); else if (this.siege) this.sortir(u); }
         if (Math.max(u.x, -u.x, u.z, -u.z) > FIELD || d > FIELD + 4) { u.gone = true; this.events.push({ e: 'parti', u: u.id }); }
         return;
       }
       case 'aller': {
         const r = this.walk(u, u.tx, u.tz, .5);
         if (r === true) { u.order = 'tenir'; if (!foe) { u.hx = u.fx; u.hz = u.fz; } }
-        else if (r === null) { if (!this.force(u)) u.order = 'tenir'; }   // enfermé dehors : on force la porte
+        else if (r === null) { if (!this.passer(u)) u.order = 'tenir'; }   // enfermé dehors : on force la porte
         else if ((u.stuck = (u.x - u.px) ** 2 + (u.z - u.pz) ** 2 < .0009 ? (u.stuck || 0) + 1 : 0) > 15) u.order = 'tenir';
         return;
       }
       case 'cible': {
-        const b = this.b[u.bid];
+        const b = this.b[u.bid]; if (u.d.belier && !b.alive && this.siege) { u.order = 'entrer'; return; }
         if (foe && !u.d.ranged && dist(u.x, u.z, foe.x, foe.z) < 2.4) return this.strike(u, foe);
         if (!b.alive || !this.assault(u, b)) u.order = 'tenir';
         return;
       }
       case 'charger': {
-        if (foe) return this.strike(u, foe);
+        if (u.d.belier) { u.order = 'entrer'; return; } if (foe) return this.strike(u, foe);
         const open = !this.shut(u);
         const t = this.seek(u, v => open || this.inside(v.x, v.z) === inU && !v.high);
         if (t && !(t.high && !u.d.ranged && !inU && !open)) { if (this.walk(u, t.x, t.z, 1) !== null) return; }
-        if (!inU && (this.G ? !open : this.b[0].alive)) this.force(u); else if (!inU) this.walk(u, this.flag.x, this.flag.z, 2);
-        else if (this.walk(u, this.flag.x, this.flag.z, 2.5) === null) this.force(u);
+        if (!inU && (this.G ? !open : this.b[0].alive)) this.passer(u); else if (!inU) this.walk(u, this.flag.x, this.flag.z, 2);
+        else if (this.walk(u, this.flag.x, this.flag.z, 2.5) === null) this.passer(u);
         return;
       }
+      case 'grimper': {
+        if (u.d.mount || u.d.big || (inU && !this.shut(u))) { u.order = 'entrer'; return; } if (foe && !foe.high && dist(u.x, u.z, foe.x, foe.z) < 3) return this.strike(u, foe);
+        if (!this.grimpe(u)) { if (!this.shut(u)) u.order = 'entrer'; else this.attendre(u); } return;
+      }
       case 'entrer': {
+        if (u.d.belier) { if (this.shut(u)) this.passer(u); else this.garer(u); return; }
         if (!inU) {
           if (foe && !foe.high && dist(u.x, u.z, foe.x, foe.z) < 3) return this.strike(u, foe);
-          if (this.shut(u)) { this.force(u); return; }
+          if (this.shut(u)) { this.passer(u); return; }
           this.walk(u, this.flag.x, this.flag.z, 2); return;
         }
         const df = foe ? dist(u.x, u.z, foe.x, foe.z) : 99, near = foe && (foe.high ? df < 6 : df < 14) ? foe : null;
@@ -397,7 +500,7 @@ export class Sim {
         const t = this.seek(u, v => !v.high && this.inside(v.x, v.z) && dist(v.x, v.z, u.x, u.z) < 9);
         if (t) { this.walk(u, t.x, t.z, 1); return; }
         const a = u.id % 8, off = [[0, 0], [1.6, .4], [-1.6, .4], [3, 0], [-3, 0], [.8, 1.8], [-.8, 1.8], [2.4, 1.8]][a];
-        if (this.walk(u, this.flag.x + off[0], this.flag.z + off[1], .5) === null) this.force(u);
+        if (this.walk(u, this.flag.x + off[0], this.flag.z + off[1], .5) === null) this.passer(u);
         return;
       }
       default: // tenir
@@ -409,11 +512,17 @@ export class Sim {
     if (u.high) { if (foe) this.strike(u, foe); return; }
     if (foe) return this.strike(u, foe);
     const lead = u.post === 'porte' ? 16 : 11, cx = u.post === 'porte' ? u.home[0] : this.flag.x, cz = u.post === 'porte' ? u.home[1] : this.flag.z;
-    const t = this.seek(u, v => this.inside(v.x, v.z) && (dist(v.x, v.z, cx, cz) < lead || this.capture > 0));
-    if (t) { this.walk(u, t.x, t.z, 1); return; }
+    // Depuis qu'on grimpe aux murs, toute la garnison court vers l'intrus dès qu'il est dans la cour.
+    const t = this.seek(u, v => !v.el && this.inside(v.x, v.z) && (this.siege || dist(v.x, v.z, cx, cz) < lead || this.capture > 0));
+    if (t) { if (this.walk(u, t.x, t.z, 1) === null && this.siege && this.G) this.poterne(u); return; }
     if (this.walk(u, u.home[0], u.home[1], .6) === true) { u.hx = 0; u.hz = 1; }
   }
 
+  /** Un défenseur enfermé dans l'avant-cour revient au donjon : la garnison sait ouvrir ses propres portes. */
+  poterne(u) {
+    const G = this.G, w = G.suite(G.versDrapeau(true, false, this.flag.x, this.flag.z), u.x, u.z); if (!w) return; const dx = w[0] - u.x, dz = w[1] - u.z, d = sq(dx * dx + dz * dz); if (d < .05) return;
+    const step = Math.min(u.d.speed * TICK, d); u.pas = this.tick; u.wt = -1; u.x += dx / d * step; u.z += dz / d * step; u.hx = dx / d; u.hz = dz / d; u.run += step; u.moved = true;
+  }
   /** Tambours et étendards : le courage se transmet aux voisins. */
   courage() {
     for (const u of this.units) { u.atkB = 1; u.defB = 1; }
@@ -434,10 +543,11 @@ export class Sim {
       u.px = u.x; u.pz = u.z; u.moved = false; if (u.cd > 0) u.cd -= TICK;
       const ox = u.x, oz = u.z;
       if (u.side === 'A') this.thinkA(u); else this.thinkD(u);
-      if (u.moved) { u.still = 0; if (!u.high) this.constrain(u, ox, oz); } else { u.still += TICK; if (u.still > 1) u.run = 0; }
+      if (u.moved) { u.still = 0; if (!u.high && !u.el) this.constrain(u, ox, oz); } else { u.still += TICK; if (u.still > 1) u.run = 0; }
     }
+    if (this.echelles.length) this.echelles = this.echelles.filter(e => this.b[e.b].alive);
     // Les hommes ne se marchent pas dessus
-    const g = this.units.filter(u => u.alive && !u.gone && !u.high).sort((a, b) => a.x - b.x || a.id - b.id);
+    const g = this.units.filter(u => u.alive && !u.gone && !u.high && !u.el).sort((a, b) => a.x - b.x || a.id - b.id);
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
       const a = g[i], b = g[j], dx = b.x - a.x; if (dx > 2.4) break;
       const dz = b.z - a.z; if (dz > 2.4 || dz < -2.4) continue;
@@ -457,11 +567,11 @@ export class Sim {
   checkEnd() {
     let a = 0, d = 0, capA = 0, capD = 0;
     for (const u of this.units) if (u.alive && !u.gone) {
-      const near = !u.high && dist(u.x, u.z, this.flag.x, this.flag.z);
+      if (u.d.belier) continue; const near = !u.high && !u.el && dist(u.x, u.z, this.flag.x, this.flag.z);
       if (u.side === 'A') { a++; if (near !== false && near < 5 && this.inside(u.x, u.z)) capA++; } else { d++; if (near !== false && near < 6) capD++; }
     }
     if (capA && !capD) this.capture += TICK; else this.capture = Math.max(0, this.capture - TICK);
-    if (this.capture >= CAPTURE_S) this.end(true, 'drapeau');
+    if (this.capture >= this.prise) this.end(true, 'drapeau');
     else if (this.hadDef && !d && a) this.end(true, 'garnison');
     else if (!a) this.end(false, this.units.some(u => u.side === 'A' && u.gone) ? 'repli' : 'decime');
     else if (this.tick >= MAX_TICKS) this.end(false, 'temps');

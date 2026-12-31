@@ -3,8 +3,8 @@ import { THREE, daylight, Rig, Puffs, mat } from './gfx.js';
 import { Stage, field } from './world.js';
 import { buildCastle, terre } from './castle3d.js';
 import { Troops, team } from './soldiers3d.js';
-import { Sim, TICK, MAX_TICKS, CAPTURE_S, advance } from '../shared/sim.js';
-import { UNITS, TYPES, MAX_GROUPS, SIGNALS } from '../shared/rules.js';
+import { Sim, TICK, MAX_TICKS, MONTEE, DESCENTE, advance } from '../shared/sim.js';
+import { UNITS, TYPES, MAX_GROUPS, SIGNALS, ECHELLE, perceMur } from '../shared/rules.js';
 import { flagCanvas } from './flag.js';
 import { sfx } from './audio.js';
 
@@ -12,10 +12,19 @@ const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.classN
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 export const GCOL = ['#ff5a5a', '#5aa8ff', '#ffd24a', '#7ee081', '#d18bff', '#ff9d4a', '#62e0dc', '#ff8fc4', '#c9d66b', '#b9a4ff', '#f0b48a', '#9fd0ff'];
 const PCOL = GCOL.slice(6);   // une couleur par joueur ; les six premières sont pour mes bataillons
+// Ce que dit le soldat le plus important du front quand on ne peut pas entrer
+const CRIS = {
+  rien: ['Capitaine, on ne sait pas entrer dans le château ! On n’a ni échelles pour monter, ni bélier à 4 roues pour casser la porte.', `Achète des échelles (${ECHELLE.cost} pompes) ou un bélier (${UNITS.belier.cost} pompes) dans Armée, puis reviens.`],
+  deux: ['Capitaine, il reste un mur devant nous ! Il nous faut encore une échelle ou un bélier.', 'Replie tes soldats pour les sauver, ou garde ta position.'],
+  porte: ['Capitaine, on ne casse pas une porte à la main ! Il faut un bélier. Mais on a des échelles.', ''],
+  belier: ['Capitaine, la porte est fermée ! Le bélier attend tes ordres.', ''],
+  trou: ['Capitaine, on n’a ni échelles ni bélier ! Mais on peut encore ouvrir un trou dans un mur.', 'Choisis tes canons, puis touche un mur.'],
+  cheval: ['Capitaine, nos chevaux ne montent pas aux échelles ! Il faut un bélier pour casser la porte.', '']
+};
 const LAG = 2;   // en direct, l'écran suit l'horloge du serveur avec 0,2 s de retard : les ordres ont le temps d'arriver
-const DOING = { tenir: 'Tient sa position', aller: 'En marche', charger: 'Charge', entrer: 'Entre dans le château', cible: 'Démolit', replier: 'Se replie' };
+const DOING = { tenir: 'Tient sa position', aller: 'En marche', charger: 'Charge', entrer: 'Entre dans le château', cible: 'Démolit', replier: 'Se replie', grimper: 'Monte aux échelles' };
 const ORDERS = [
-  ['entrer', 'Entrer', 'Passer la porte (ou une brèche) et prendre le drapeau'], ['porte', 'Forcer la porte', 'Attaquer la porte du château'],
+  ['entrer', 'Entrer', 'Prendre le drapeau : par la porte ouverte, une brèche ou les échelles'], ['porte', 'Casser la porte', 'Envoyer le bélier sur la porte'], ['grimper', 'Grimper', 'Dresser les échelles et passer par-dessus le mur'],
   ['charger', 'Charger', 'Foncer sur l’ennemi le plus proche'], ['tenir', 'Tenir', 'Rester sur place : 15 % de dégâts en moins'], ['replier', 'Replier', 'Quitter la bataille et sauver ces soldats']];
 
 /** Cratères laissés par les explosions. */
@@ -112,13 +121,13 @@ export class BattleScene extends Stage {
   cardSig() { return this.groups.map((_, i) => { const u = this.alive(i); return u.length + this.doing(u); }).join(); }
   ids() { return [...this.sel].flatMap(i => this.alive(i).map(u => u.id)); }
 
-  order(o) {
-    if (!this.live || this.sim.over) return; const u = this.ids(); if (!u.length) return this.say('Choisis d’abord un bataillon.', 2000);
+  order(o, u = this.ids()) {
+    if (!this.live || this.sim.over) return; this.cri?.remove(); if (!u.length) return this.say('Choisis d’abord un bataillon.', 2000);
     const c = { t: this.sim.tick, ...o, u }; if (c.x != null) { c.x = Math.round(c.x * 10) / 10; c.z = Math.round(c.z * 10) / 10; }
     if (this.co) { const out = []; for (let i = 0; i < u.length; i += 100) out.push({ ...c, u: u.slice(i, i + 100) }); this.hooks.send(out); } else
     // L'ordre part au serveur ET s'applique ici : les deux moteurs restent identiques.
     for (let i = 0; i < c.u.length; i += 100) { const p = { ...c, u: c.u.slice(i, i + 100) }; this.log.push(p); this.sim.command(p); }
-    sfx.ordre(); const b = this.sim.b[c.b]; if (o.k === 'cible' && b?.kind !== 'porte' && !u.some(i => this.sim.units[i].d[b.kind === 'mur' ? 'wall' : 'bld'] > .3)) this.say('Il faut des canons, des mortiers, des grenadiers ou des sapeurs pour abattre ça.', 3500);
+    sfx.ordre(); const b = this.sim.b[c.b]; if (o.k === 'cible' && b?.kind !== 'porte' && !u.some(i => b.kind === 'mur' ? perceMur(this.sim.units[i].d) : this.sim.units[i].d.bld > .3)) this.say(b.kind === 'mur' ? 'Il faut des canons ou des mortiers pour trouer un mur, ou des échelles pour passer par-dessus.' : 'Il faut des canons, des mortiers, des grenadiers ou des sapeurs pour abattre ça.', 3500);
     const p = b ? [b.x, b.z] : o.k === 'aller' ? [o.x, o.z] : null; if (p) { this.mark.position.set(p[0], this.sol(p[0], p[1]) + .15, p[1]); this.mark.visible = true; this.markT = 0; this.mark.material.color.set(b ? '#ff4b4b' : '#fff'); } this.drawCards();
   }
   /** Choisir une phrase, puis toucher le terrain. */
@@ -131,6 +140,8 @@ export class BattleScene extends Stage {
     if (best) return this.order({ k: 'charger' });
     this.ray.setFromCamera(new THREE.Vector2(sx / c.clientWidth * 2 - 1, 1 - sy / c.clientHeight * 2), this.cam);
     const hit = this.vise(this.ray.ray);
+    // toucher un mur : les canons le trouent, les hommes à pied y posent leurs échelles
+    if (hit != null && this.sim.b[hit].kind === 'mur' && this.sim.siege) { const S = this.sim, U = this.ids().map(i => S.units[i]), gros = U.filter(u => perceMur(u.d)).map(u => u.id), pied = U.filter(u => !u.d.mount && !u.d.big && !perceMur(u.d)).map(u => u.id); if (pied.length && (S.echelles.length || S.units.some(u => u.ech && u.alive && !u.gone && u.side === 'A'))) { if (gros.length) this.order({ k: 'cible', b: hit }, gros); return this.order({ k: 'grimper', b: hit }, pied); } }
     if (hit != null) return this.order({ k: 'cible', b: hit });
     const o = this.ray.ray, k = -o.origin.y / o.direction.y; if (k > 0) this.order({ k: 'aller', x: o.origin.x + o.direction.x * k, z: o.origin.z + o.direction.z * k });
   }
@@ -169,6 +180,9 @@ export class BattleScene extends Stage {
         if (!st && !e.high) this.scars.add(e.x, y, e.z, 1.1 + k * .9); break;
       }
       case 'ruine': { const b = S.b[e.b]; this.castle.ruin(e.b); const L = b.kind === 'tour' ? 3 : b.hw; for (let i = 0; i < 70; i++) { const o = (Math.random() * 2 - 1) * L; P.add(b.x + (b.kind === 'tour' ? Math.random() * 4 - 2 : b.nz * o), Math.random() * (b.kind === 'tour' ? 9 : 5), b.z + (b.kind === 'tour' ? Math.random() * 4 - 2 : -b.nx * o), { vx: (Math.random() - .5) * 7 + b.nx * 2, vz: (Math.random() - .5) * 7 + b.nz * 2, vy: .5 + Math.random() * 2, r: 1.2, grow: 5, a: .6, life: 2 + Math.random() * 3, drag: 1.3, c: b.kind === 'porte' ? '#a48a68' : i % 3 ? '#c9bda6' : '#a59a86' }); } if (b.kind !== 'porte') for (let i = 0; i < 16; i++) { const o = (Math.random() * 2 - 1) * L, x = b.x + (b.kind === 'tour' ? Math.random() * 4 - 2 : b.nz * o), z = b.z + (b.kind === 'tour' ? Math.random() * 4 - 2 : -b.nx * o), q = Math.random() * 6 - 1; this.ball({ T: .7 + Math.random() * .7, a: [x, 2 + Math.random() * 4, z], b: [x + b.nx * q + Math.random() * 2 - 1, .1, z + b.nz * q + Math.random() * 2 - 1], arc: 1.5, s: .8 + Math.random() * 1.6, stone: 1 }); } sfx.ruine(this.vol(b.x, b.z) + .2); this.shake = .6; this.say(b.kind === 'porte' ? 'La porte a cédé !' : b.kind === 'mur' ? 'Une brèche est ouverte dans le mur !' : 'Une tour s’écroule !', 3000); break; }
+      case 'belier': { const y = 1.4; P.burst(e.x, y, e.z, 12, 4, { vy: 2.5, g: 7, r: .2, grow: .8, a: .7, life: .8, c: '#b39a75' }); P.burst(e.x, y, e.z, 8, 5, { vy: 3, g: 12, r: .07, grow: 0, a: 1, life: .7, c: '#6d5030' }); const v = this.vol(e.x, e.z); sfx.belier(v); this.shake = Math.max(this.shake, .16 * v); break; }
+      case 'echelle': sfx.cogne(this.vol(e.x, e.z)); break;
+      case 'bloque': this.bloque(e); break;
       case 'choc': { const y = this.sol(e.x, e.z) + 1.3; P.burst(e.x, y, e.z, 3, 3, { vy: 2, g: 9, r: .06, grow: 0, a: 1, life: .25, c: '#fff1c4' }); if (Math.random() < .6) sfx.choc(this.vol(e.x, e.z)); break; }
       case 'cogne': P.burst(e.x, 1.4, e.z, 3, 2, { vy: 2.5, g: 7, r: .12, grow: .4, life: .6, c: '#b39a75' }); if (Math.random() < .4) sfx.cogne(this.vol(e.x, e.z)); break;
       case 'charge': P.burst(e.x, this.sol(e.x, e.z) + .3, e.z, 6, 4, { vy: 1, r: .5, grow: 1.6, a: .45, life: 1, c: '#a8946c' }); break;
@@ -176,6 +190,20 @@ export class BattleScene extends Stage {
       case 'mort': { const u = S.units[e.u]; P.burst(u.x, this.r[u.id].y + .3, u.z, 4, 1.5, { vy: .6, r: .4, grow: 1.2, a: .35, life: .9, c: '#a8946c' }); }
     }
     this.feu();
+  }
+  /** Le plus important du front prévient : une bulle au-dessus de lui, et son message en grand pour son capitaine. */
+  bloque(e) {
+    const u = this.sim.units[e.u], [txt, conseil] = CRIS[e.why]; this.bulle?.d.remove(); const d = el('div', 'sig cri', ''); d.append(el('b', '', UNITS[u.type].name), el('span', '', { porte: 'Il faut un bélier !', belier: 'Où est le bélier ?', cheval: 'La porte est fermée !' }[e.why] || 'On ne sait pas entrer !')); this.labels.append(d); this.bulle = { d, u, t: 0 }; sfx.tambour();
+    if (!this.live || this.co && e.own !== this.b.me) return; this.cri?.remove(); const c = this.cri = el('div', 'b-cri'), h = el('div', 'row'), clos = () => { c.remove(); if (this.cri === c) this.cri = null; }, bt = (t, f, k = 'sm') => { const b = el('button', k, t); b.onclick = () => { clos(); f?.(); }; h.append(b); };
+    const tous = this.groups.flatMap((_, i) => this.alive(i).map(u => u.id)), pied = tous.filter(i => !this.sim.units[i].d.mount && !this.sim.units[i].d.big), bel = tous.filter(i => this.sim.units[i].d.belier);
+    const tete = this.hooks.portrait?.(u.type); if (tete) c.append(tete); c.append(el('b', '', `${UNITS[u.type].name}, au front`), el('p', '', `« ${txt} »`), ...(conseil ? [el('small', '', conseil)] : []), h);
+    if (e.why === 'porte' && pied.length) bt('Grimper aux échelles', () => this.order({ k: 'grimper' }, pied), 'main'); if (e.why === 'belier' && bel.length) bt('Envoyer le bélier', () => this.order({ k: 'cible', b: this.porte() }, bel), 'main');
+    if (e.why === 'rien' || e.why === 'deux') bt('Replier tout le monde', () => this.order({ k: 'replier' }, tous), 'main'); bt('Compris'); this.root.append(c); setTimeout(clos, 14000);
+  }
+  /** Où dessiner un homme sur une échelle : il monte le long du mur, passe par-dessus, saute dans la cour. */
+  surEchelle(u, a) {
+    const e = u.el, f = Math.min(MONTEE + DESCENTE, u.esc + a), H = this.haut(e.x - e.nx * 1.5, e.z - e.nz * 1.5), y0 = this.sol(e.x, e.z); if (f <= MONTEE) { const k = f / MONTEE; return [e.x - e.nx * .75 * k, y0 + (H - y0) * k, e.z - e.nz * .75 * k]; }
+    const k = (f - MONTEE) / DESCENTE, y1 = this.sol(e.lx, e.lz), s = k < .45 ? 0 : (k - .45) / .55; return [e.x - e.nx * .75 + (e.lx - e.x + e.nx * .75) * k, H + .25 * Math.sin(k * 3.14) + (y1 - H) * s * s, e.z - e.nz * .75 + (e.lz - e.z + e.nz * .75) * k];
   }
   /** Bombes incendiaires : flammes et fumée noire tant que le feu brûle. */
   feu() { const P = this.puffs; for (const f of this.sim.fires) { const n = Math.min(4, f.r * .8); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * f.r, x = f.x + Math.cos(a) * q, z = f.z + Math.sin(a) * q, y = this.sol(x, z); P.add(x, y + .2, z, { vy: 1.6 + Math.random() * 1.6, r: .55, grow: -.2, a: .85, life: .45 + Math.random() * .3, drag: .5, c: ['#ff8a2a', '#ffb648', '#ff6a1c'][i % 3] }); if (Math.random() < .22) P.add(x, y + 1.2, z, { vx: .6, vy: 2.2, r: .7, grow: 2.6, a: .38, life: 2.6, drag: .4, c: '#2f2a26' }); } } }
@@ -189,16 +217,18 @@ export class BattleScene extends Stage {
   update(dt, t) {
     let S = this.sim; if (this.co) S = this.pace(dt); else if (!this.paused && !S.over) { this.acc += dt * this.speed; let n = 0; while (this.acc >= TICK && n++ < 6 && !S.over) { this.acc -= TICK; if (!this.live) while (this.oi < this.log.length && this.log[this.oi].t <= S.tick) S.command(this.log[this.oi++]); S.step(); this.fx(); } if (n >= 6) this.acc = 0; }
     if (this.live && !this.co && this.log.length > this.sent && (t - (this.lastSend || 0) > 2)) { this.lastSend = t; const l = this.log.slice(this.sent); this.sent = this.log.length; this.hooks.flush(l); }
-    if (S.over && !this.ended) { this.ended = true; this.paused = true; this.endT = 0; const l = this.log.slice(this.sent); this.sent = this.log.length; this.last = l; const w = S.over; this.sb?.remove(); this.say(!this.live && this.co ? (w.win ? 'Le château est tombé !' : 'La garnison a tenu !') : w.win ? (w.why === 'drapeau' ? 'Le drapeau est à nous !' : 'La garnison est vaincue !') : { repli: 'Tes troupes se sont repliées.', decime: 'Ton armée est tombée.', temps: 'La nuit tombe : le siège est levé.' }[w.why]); this.cmd?.remove(); }
+    if (S.over && !this.ended) { this.ended = true; this.paused = true; this.endT = 0; const l = this.log.slice(this.sent); this.sent = this.log.length; this.last = l; const w = S.over; this.sb?.remove(); this.cri?.remove(); this.say(!this.live && this.co ? (w.win ? 'Le château est tombé !' : 'La garnison a tenu !') : w.win ? (w.why === 'drapeau' ? 'Le drapeau est à nous !' : 'La garnison est vaincue !') : { repli: 'Tes troupes se sont repliées.', decime: 'Ton armée est tombée.', temps: 'La nuit tombe : le siège est levé.' }[w.why]); this.cmd?.remove(); }
     if (this.ended && (this.endT += dt) > 2.4 && !this.done) { this.done = true; this.hooks.end(S.over, this.last); }
 
     this.clock(t); const a = S.over ? 1 : this.co ? this.frac : Math.min(1, this.acc / TICK), T = this.troops, dtS = this.paused ? 0 : dt * this.speed, now = (S.tick + a) * TICK; T.begin(now); let ri = 0; const m4 = new THREE.Matrix4(), col = new THREE.Color();
     for (const u of S.units) {
-      if (u.gone) continue; const r = this.r[u.id], big = u.d.mount || u.d.big, x = u.px + (u.x - u.px) * (u.alive ? a : 1), z = u.pz + (u.z - u.pz) * (u.alive ? a : 1), Y = Math.atan2(u.hx, u.hz); let d = Y - r.yaw; d -= Math.round(d / 6.2832) * 6.2832; r.yaw += d * Math.min(1, dtS * 9);
+      if (u.gone) continue; const r = this.r[u.id]; if (u.el && u.alive) { const [x, y, z] = this.surEchelle(u, a); r.y = y; r.yaw = Math.atan2(0 - u.el.nx, 0 - u.el.nz); r.run += dtS * 1.3; T.draw(u.type, u.d.arme, x, y, z, r.yaw, this.teams[u.side][u.own], { id: u.id, t: now, run: r.run, speed: 1, atk: 99, cd: 9, dead: -1 }); continue; }
+      const big = u.d.mount || u.d.big, x = u.px + (u.x - u.px) * (u.alive ? a : 1), z = u.pz + (u.z - u.pz) * (u.alive ? a : 1), Y = Math.atan2(u.hx, u.hz); let d = Y - r.yaw; d -= Math.round(d / 6.2832) * 6.2832; r.yaw += d * Math.min(1, dtS * 9);
       const sp = u.alive ? Math.hypot(u.x - u.px, u.z - u.pz) / TICK : 0; r.run += sp * dtS; r.sp = (r.sp || 0) + (sp - (r.sp || 0)) * Math.min(1, dt * 10); const up = u.high && !(u.alive ? 0 : this.fallen(u)); r.y += ((up ? this.haut(x, z) : this.sol(x, z)) - r.y) * Math.min(1, dtS * (u.high ? 6 : 14));
-      const atk = u.atkT == null ? 99 : now - u.atkT * TICK; T.draw(u.type, u.d.arme, x, r.y, z, r.yaw, this.teams[u.side][u.own], { id: u.id, t: now, run: r.run, speed: r.sp, atk, cd: u.d.cd, aim: !!u.foe || atk < u.d.cd * 1.4, mel: !!u.mel, fight: atk < u.d.cd * 1.4 + .6, cheer: !!S.over && (S.over.win ? 'A' : 'D') === u.side, dead: u.alive ? -1 : now - u.deadT * TICK });
+      const atk = u.atkT == null ? 99 : now - u.atkT * TICK; T.draw(u.type, u.d.arme, x, r.y, z, r.yaw, this.teams[u.side][u.own], { id: u.id, t: now, run: r.run, speed: r.sp, atk, cd: u.d.cd, aim: !!u.foe || atk < u.d.cd * 1.4, mel: !!u.mel, fight: atk < u.d.cd * 1.4 + .6, cheer: !!S.over && (S.over.win ? 'A' : 'D') === u.side, dead: u.alive ? -1 : now - u.deadT * TICK }); if (u.ech && u.alive) T.engins.portee(x, r.y, z, r.yaw);
       if (u.side === 'A' && u.alive) { const g = this.gof[u.id]; if (this.co ? g != null && this.sel.has(g) : !this.live || this.sel.has(g)) { m4.makeScale(big ? 1.9 : 1, 1, big ? 1.9 : 1).setPosition(x, r.y + .09, z); this.rings.setMatrixAt(ri, m4); this.rings.setColorAt(ri++, col.set(this.tint(g) || '#fff')); } }
     }
+    for (const e of S.echelles) { const k = Math.max(0, Math.min(1, 1 - (e.at - S.tick - a) / 16)), H = this.haut(e.x - e.nx * 1.5, e.z - e.nz * 1.5), y = this.sol(e.x, e.z), h = H + .75 - y, L = Math.hypot(h, .72), A0 = Math.atan2(.72, h), A = -1.45 + (A0 + 1.45) * k * k * (3 - 2 * k); T.engins.echelle(e.x, y, e.z, e.x - e.nx * Math.sin(A) * L, y + Math.cos(A) * L, e.z - e.nz * Math.sin(A) * L); }
     T.end(); this.rings.count = ri; this.rings.instanceMatrix.needsUpdate = true; this.rings.instanceColor.needsUpdate = true;
     this.balls = this.balls.filter(b => { b.t += dtS; const k = b.t / b.T; if (k >= 1) { b.m.removeFromParent(); return false; } if (b.trail && !this.paused) this.puffs.add(b.m.position.x, b.m.position.y, b.m.position.z, { r: b.trail > 1 ? .22 : .16, grow: .5, a: .4, life: .6, c: b.trail > 1 ? '#cfc8bd' : '#e6e1d8' }); b.m.position.set(b.a[0] + (b.b[0] - b.a[0]) * k, b.a[1] + (b.b[1] - b.a[1]) * k + Math.sin(k * Math.PI) * b.arc, b.a[2] + (b.b[2] - b.a[2]) * k); return true; });
     if (this.mark.visible) { this.markT += dt; const k = this.markT / .8; this.mark.scale.setScalar(1.6 - k * .7); this.mark.material.opacity = 1 - k; if (k > 1) this.mark.visible = false; }
@@ -214,7 +244,8 @@ export class BattleScene extends Stage {
       if ((this.pt = (this.pt || 0) + dt) > .5) { this.pt = 0; this.drawParts(); }
     }
     for (const b of S.b) { let d = this.bl.get(b.id); const show = b.alive && b.hitT != null && S.tick - b.hitT < 50; if (!show) { if (d) { d.remove(); this.bl.delete(b.id); } continue; } if (!d) { d = el('div', 'hp'); d.append(el('i')); this.bl.set(b.id, d); this.labels.append(d); } d.firstChild.style.width = 100 * b.hp / b.max + '%'; this.tag(d, b.x, this.castle.parts[b.id].h, b.z); }
-    if (S.capture > 0 && !S.over) { this.flagL ??= (() => { const d = el('div', 'cap'); this.labels.append(d); return d; })(); this.flagL.textContent = `Drapeau ${Math.min(100, Math.round(S.capture / CAPTURE_S * 100))} %`; this.tag(this.flagL, S.flag.x, 6.6, S.flag.z); } else if (this.flagL) { this.flagL.remove(); this.flagL = null; }
+    if (this.bulle) { const q = this.bulle; if ((q.t += dt) > 9 || !q.u.alive || q.u.gone || S.over) { q.d.remove(); this.bulle = null; } else this.tag(q.d, q.u.x, this.r[q.u.id].y + 4.6, q.u.z); }
+    if (S.capture > 0 && !S.over) { this.flagL ??= (() => { const d = el('div', 'cap'); this.labels.append(d); return d; })(); this.flagL.textContent = `Drapeau ${Math.min(100, Math.round(S.capture / S.prise * 100))} %`; this.tag(this.flagL, S.flag.x, 6.6, S.flag.z); } else if (this.flagL) { this.flagL.remove(); this.flagL = null; }
     if (this.live && !S.over && this.cardSig() !== this.sig) { for (const i of [...this.sel]) if (!this.alive(i).length) this.sel.delete(i); if (!this.sel.size) { const i = this.groups.findIndex((_, i) => this.alive(i).length); if (i >= 0) this.sel.add(i); } this.drawCards(); }
   }
   free() { clearTimeout(this.mt); this.root.replaceChildren(); this.root.hidden = true; for (const b of this.balls) b.m.removeFromParent(); this.ballGeo.dispose(); this.ballMat.dispose(); this.scars.free(); super.free(); }

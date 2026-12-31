@@ -110,7 +110,7 @@ export const clans = {
   guestRoom(o) { return o.fort ? CASTLES[o.castle].cap : Math.floor(this.logis(o) * CLAN.guests); },
   sendAid(id, to, n) {
     const c = this.myClan(id), p = this.p[id], o = this.me(to); if (to === id || o.clan !== c.id || (o.npc && !o.fort)) no('Choisis un ami de ton clan, ou votre forteresse.'); if (this.besieged(to)) no('Trop tard, le château est encerclé !');
-    n = troop(n); p.aid = p.aid || []; const old = p.aid.find(a => a.to === to), busy = add(this.awayTroops(id), defenders(p.defense)); for (const t of TYPES) if ((n[t] || 0) + (busy[t] || 0) - (old?.n[t] || 0) > (p.army[t] || 0)) no('Ces soldats sont en défense, en campagne ou n’existent pas.');
+    n = troop(n); if (n.belier) no('Un bélier ne sert qu’à attaquer.'); p.aid = p.aid || []; const old = p.aid.find(a => a.to === to), busy = add(this.awayTroops(id), defenders(p.defense)); for (const t of TYPES) if ((n[t] || 0) + (busy[t] || 0) - (old?.n[t] || 0) > (p.army[t] || 0)) no('Ces soldats sont en défense, en campagne ou n’existent pas.');
     const there = this.guests(to).reduce((q, g) => q + (g.p.id === id ? 0 : count(g.n)), 0); if (there + count(n) > this.guestRoom(o)) no(`Il ne reste que ${Math.max(0, this.guestRoom(o) - there)} place${s(this.guestRoom(o) - there)} pour des renforts.`);
     const before = count(old?.n), k = count(n); p.aid = p.aid.filter(a => a.to !== to); if (k) p.aid.push({ to, n }); this.put(p);
     if (k > before) { if (!o.fort) this.emit(to, { t: 'alerte', msg: `${p.name} t’envoie ${k - before} soldat${s(k - before)} en renfort !`, good: true }); this.tell(c, `${p.name} envoie ${k - before} soldat${s(k - before)} défendre ${o.fort ? 'la forteresse' : o.name}.`, { sys: 1 }); }
@@ -127,9 +127,9 @@ export const clans = {
   },
   cleanGroups(id, groups, max) {
     if (!Array.isArray(groups) || !groups.length || groups.length > max) no('Forme au moins un bataillon.');
-    const gs = groups.map(g => ({ side: Object.hasOwn(SIDES, g?.side) ? g.side : 'sud', n: troop(g?.n) })).filter(g => count(g.n)); if (!gs.length) no('Il faut au moins un soldat pour attaquer.'); return gs;
+    const gs = groups.map(g => ({ side: Object.hasOwn(SIDES, g?.side) ? g.side : 'sud', n: troop(g?.n), ...(g?.e && { e: int(g.e, 30) }) })).filter(g => count(g.n)); if (!gs.some(g => count(g.n) > (g.n.belier || 0))) no('Il faut au moins un soldat pour attaquer.'); return gs;
   },
-  checkFree(id, gs) { const p = this.p[id], busy = add(this.awayTroops(id), defenders(p.defense)), sum = {}; for (const g of gs) add(sum, g.n); for (const t of TYPES) if ((sum[t] || 0) + (busy[t] || 0) > (p.army[t] || 0)) no('Ces soldats sont en défense ou n’existent pas.'); return count(sum); },
+  checkFree(id, gs) { const p = this.p[id], busy = add(this.awayTroops(id), defenders(p.defense)), sum = {}; for (const g of gs) add(sum, g.n); for (const t of TYPES) if ((sum[t] || 0) + (busy[t] || 0) > (p.army[t] || 0)) no('Ces soldats sont en défense ou n’existent pas.'); if (gs.reduce((n, g) => n + (g.e || 0), 0) + this.laddersOut(id) > (p.echelles || 0)) no('Tu n’as pas assez d’échelles.'); return count(sum); },
   startRally(id, target, groups) {
     const c = this.myClan(id), o = this.me(target), why = this.refuseTarget(id, o); if (why) no(why); if (this.attackOf(id) || this.rallyOf(id)) no('Tu as déjà un assaut en cours.');
     if (Object.values(this.rallies).some(r => r.clan === c.id && r.target === target)) no('Ton clan prépare déjà cet assaut : rejoins-le !'); if (Object.values(this.rallies).filter(r => r.clan === c.id).length >= 3) no('Ton clan prépare déjà trois assauts.');
@@ -148,14 +148,14 @@ export const clans = {
   /** Un seigneur de l'ordinateur attaque seul : même bataille en direct, sans clan. */
   raid(p, o, groups) {
     const now = this.now(), boost = this.boostOf(p), b = { id: this.uid(), att: p.id, def: o.id, attName: p.name, defName: o.name, attColor: p.color, defColor: o.color, attFlag: p.flag, defFlag: this.flagOn(o), at: now, orders: [], res: null, live: { start: now + CLAN.go }, parts: [{ id: p.id, name: p.name, color: p.color, flag: p.flag }],
-      setup: { ...this.setupFor(p, o), groups: groups.map(g => ({ side: g.side, n: g.n, own: 0, train: { ...p.train }, arms: { ...p.arms }, ...(boost && { boost }) })), big: true } };
+      setup: { ...this.setupFor(p, o), groups: groups.map(g => ({ side: g.side, n: g.n, ...(g.e && { e: g.e }), own: 0, train: { ...p.train }, arms: { ...p.arms }, ...(boost && { boost }) })), big: true } };
     this.battles[b.id] = b; this.save('b:' + b.id, b); this.simOf(b); this.warnDefenders(b, `${p.name} attaque ton château !`); this.emit(null, { t: 'carte' }); return b;
   },
   /** L'armée se met en marche : la bataille commence dans quelques secondes, pour tout le monde en même temps. */
   march(r) {
     const o = this.p[r.target], c = this.clans[r.clan], chef = this.p[r.by], now = this.now(), why = o ? this.refuseTarget(r.by, o) : 'Cette place n’existe plus.'; if (why) { this.dropRally(r, `Assaut annulé. ${why}`); no(why); }
     delete this.rallies[r.id]; this.save('r:' + r.id, null); const P = [r.parts.find(q => q.id === r.by), ...r.parts.filter(q => q.id !== r.by)], groups = [];
-    P.forEach((q, own) => { const p = this.p[q.id], boost = this.boostOf(p); for (const g of q.groups) groups.push({ side: g.side, n: g.n, own, train: { ...p.train }, arms: { ...p.arms }, boost }); });
+    P.forEach((q, own) => { const p = this.p[q.id], boost = this.boostOf(p); for (const g of q.groups) groups.push({ side: g.side, n: g.n, ...(g.e && { e: g.e }), own, train: { ...p.train }, arms: { ...p.arms }, boost }); });
     const b = { id: this.uid(), att: chef.id, def: o.id, clan: c.id, attName: `Le clan ${c.name}`, defName: o.name, attColor: chef.color, defColor: o.color, attFlag: c.flag, defFlag: o.flag, at: now, orders: [], res: null, live: { start: now + CLAN.go }, parts: P.map(q => { const p = this.p[q.id]; return { id: p.id, name: p.name, color: p.color, flag: p.flag }; }),
       setup: { ...this.setupFor(chef, o), groups, big: true } };
     this.battles[b.id] = b; this.save('b:' + b.id, b); this.simOf(b); this.tell(c, `L’assaut de ${o.name} commence !`, { sys: 1, bat: b.id }); this.emitC(c, { t: 'assaut', b: b.id, msg: `L’assaut de ${o.name} commence !`, parts: P.map(q => q.id) }); this.warnDefenders(b, `Le clan ${c.name} donne l’assaut ${o.fort ? 'à votre forteresse' : 'à ton château'} !`); this.emit(null, { t: 'carte' }); return b;
@@ -182,7 +182,7 @@ export const clans = {
       if (!ORDER_KINDS.includes(o?.k) || !Array.isArray(o.u) || o.u.length > 100) no('Ordre invalide.');
       // chacun ses soldats ; le chef de l'assaut mène aussi ceux des absents
       const u = o.u.filter(k => { const q = Number.isInteger(k) && sim.units[k]; if (!q || q.side !== 'A') return false; if (q.own === me) return true; if (me || b.parts[q.own].in) return false; b.parts[q.own].led = true; return true; }); if (!u.length) continue;
-      const c = { k: o.k, u }; if (o.k === 'aller') { if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) no('Ordre invalide.'); c.x = o.x; c.z = o.z; } if (o.k === 'cible') { if (!Number.isInteger(o.b)) no('Ordre invalide.'); c.b = o.b; } this.addOrder(b, c);
+      const c = { k: o.k, u }; if (o.k === 'aller') { if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) no('Ordre invalide.'); c.x = o.x; c.z = o.z; } if (o.k === 'cible') { if (!Number.isInteger(o.b)) no('Ordre invalide.'); c.b = o.b; } if (o.k === 'grimper' && Number.isInteger(o.b)) c.b = o.b; this.addOrder(b, c);
     }
     this.save('b:' + b.id, b); return { ok: true };
   },
@@ -231,7 +231,7 @@ export const clans = {
   // ---------- Ce qu'on voit ----------
   gloryOf(c) { let g = c.wins * 20; for (const id in c.members) g += this.p[id].glory; return g; },
   viewClans() { return Object.values(this.clans).map(c => ({ id: c.id, name: c.name, tag: c.tag, devise: c.devise, flag: c.flag, open: c.open, n: Object.keys(c.members).length, room: this.room(c), glory: this.gloryOf(c), wins: c.wins, losses: c.losses, fort: c.fort, fortLvl: this.fortLvl(c), held: this.heldBy(c).length, war: !!this.warOf(c.id) })).sort((a, b) => b.glory - a.glory || b.n - a.n); },
-  viewRally(r, id) { const o = this.p[r.target]; return { id: r.id, by: r.by, target: r.target, name: o?.name, flag: this.flagOn(o), until: r.until, mine: r.parts.some(q => q.id === id), parts: r.parts.map(q => ({ id: q.id, name: this.p[q.id].name, n: q.groups.reduce((m, g) => add(m, g.n), {}) })) }; },
+  viewRally(r, id) { const o = this.p[r.target]; return { id: r.id, by: r.by, target: r.target, name: o?.name, flag: this.flagOn(o), until: r.until, mine: r.parts.some(q => q.id === id), parts: r.parts.map(q => ({ id: q.id, name: this.p[q.id].name, n: q.groups.reduce((m, g) => add(m, g.n), {}), e: q.groups.reduce((m, g) => m + (g.e || 0), 0) })) }; },
   viewClan(id) {
     const p = this.me(id), c = this.clanOf(id), list = this.viewClans(), now = this.now(); if (!c) return { now, clan: null, list: list.map(q => ({ ...q, asked: !!this.clans[q.id].asks[id], invited: !!this.clans[q.id].invites[id] })) };
     const f = this.fortOf(c), rank = RANG[c.members[id].role], W = Object.values(this.wars).filter(w => w.a === c.id || w.b === c.id);

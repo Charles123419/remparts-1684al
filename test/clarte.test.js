@@ -18,5 +18,5 @@ test('les morceaux se posent tout seuls, et la première amélioration est offer
 test('le guide avance tout seul, et jamais en arrière', () => {
   let t = 1e12; const data = {}, g = new Game({ data, save: (k, v) => { data[k] = v; }, now: () => t }), p = g.addPlayer('Zoé'), n = () => g.viewMe(p.id).guide || 0;
   assert.equal(n(), 0); p.total = 5; p.pts = 60; assert.equal(n(), 1); g.build(p.id, ameliorer(p.plan, 1, 'murs').plan); assert.equal(n(), 2); assert.equal(p.pts, 60, 'payé avec les matériaux offerts');
-  g.bake(p.id); assert.equal(n(), 3); g.recruit(p.id, 'soldat', 1); assert.equal(n(), 4); p.army.soldat = 1; assert.equal(n(), 4); p.log.push({ k: 'attaque' }); assert.equal(n(), 5); p.pts = 99; g.upgradeCastle(p.id); assert.equal(n(), MISSIONS.length);
+  g.bake(p.id); assert.equal(n(), 3); g.recruit(p.id, 'soldat', 1); assert.equal(n(), 4); p.army.soldat = 1; assert.equal(n(), 4); g.buyLadders(p.id, 1); assert.equal(n(), 5); p.log.push({ k: 'attaque' }); assert.equal(n(), 6); p.pts = 99; g.upgradeCastle(p.id); assert.equal(n(), MISSIONS.length);
 });

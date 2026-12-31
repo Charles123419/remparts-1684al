@@ -79,7 +79,7 @@ export class HomeScene extends Stage {
     const d = defenders(me.defense), S = this.castle.S, rest = {}; for (const t of TYPES) rest[t] = Math.max(0, (me.army[t] || 0) - (d[t] || 0) - (me.away?.[t] || 0));
     // la réserve s'exerce devant la porte : à pied d'un côté, chevaux et canons de l'autre
     const lay = (list, x0, sx, dx, dz, cols) => list.forEach((t, k) => { const x = x0 + sx * (k % cols) * dx, z = S + 14.5 + Math.floor(k / cols) * dz; this.men.push({ type: t, x, z, y: marche(x, z), yaw: 0, drill: true }); }); const F = [], C = [];
-    for (const t of ['garde', 'soldat', 'mousquetaire', 'tireur', 'grenadier', 'sapeur', 'tambour']) for (let i = 0; i < rest[t]; i++) F.push(t); for (const t of ['cavalier', 'dragon', 'canon', 'mortier']) for (let i = 0; i < rest[t]; i++) C.push(t); lay(F, 5.5, 1, 1.5, 1.9, 12); lay(C, -6.5, -1, 2.6, 4.2, 7);
+    for (const t of ['garde', 'soldat', 'mousquetaire', 'tireur', 'grenadier', 'sapeur', 'tambour']) for (let i = 0; i < rest[t]; i++) F.push(t); for (const t of ['cavalier', 'dragon', 'canon', 'mortier', 'belier']) for (let i = 0; i < rest[t]; i++) C.push(t); lay(F, 5.5, 1, 1.5, 1.9, 12); lay(C, -6.5, -1, 2.6, 4.2, 7);
     const need = this.men.length + 6; if (!this.troops || need > this.cap) { this.troops?.free(); this.cap = Math.ceil(need * 1.3) + 10; this.troops = new Troops(this.scene, this.cap); }
   }
   /** Aperçu d'une amélioration : des caisses dorées entourent ce qui est neuf. `vise` = la caméra tourne pour bien le montrer. */

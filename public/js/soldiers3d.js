@@ -4,6 +4,7 @@
 import { THREE, MOBILE, forme } from './gfx.js';
 import { armOf } from '../shared/rules.js';
 import { flagCloth } from './flag.js';
+import { Engins } from './engins.js';
 
 const V3 = THREE.Vector3, M4 = THREE.Matrix4, FPS = 20;
 let A = null, loading = null;   // données communes : pièces, squelettes, textures
@@ -78,7 +79,7 @@ const TENUES = {
   servant: 'habit mains jambes cravate chapeau giberne boutons' };
 const ESSENTIEL = new Set('habit jambes bottes casque chapeau tricorne bonnet bonnet_dragon cuirasse tablier caisse mains'.split(' '));
 // arme → [jeu de gestes, pièces en main droite, pièces en main gauche]
-const PRISE = { pique: 'H', hallebarde: 'H', pertuisane: 'H', epee: ['E', 'epee', 'rondache'], mousquet: 'F', fusil: 'F', baionnette: 'F', carabine: 'F', rempart: 'F', hache: 'D', masse: 'D', espadon: 'D', petard: 'G', grenade: 'G', bombe_main: 'G', tambour: ['T', 'baguette', 'baguette'], etendard: ['H', 'hampe'], sabre: 'CS', lance: 'CL', pistolet: 'CP', mousqueton: 'CM', refouloir: 'H', boutefeu: 'H' };
+const PRISE = { pique: 'H', hallebarde: 'H', pertuisane: 'H', epee: ['E', 'epee', 'rondache'], mousquet: 'F', fusil: 'F', baionnette: 'F', carabine: 'F', rempart: 'F', hache: 'D', masse: 'D', espadon: 'D', petard: 'G', grenade: 'G', bombe_main: 'G', tambour: ['T', 'baguette', 'baguette'], etendard: ['H', 'hampe'], sabre: 'CS', lance: 'CL', pistolet: 'CP', mousqueton: 'CM', refouloir: 'H', boutefeu: 'H', pousse: ['D', 'rien'] };
 const prise = a => { const p = PRISE[a]; return typeof p === 'string' ? [p, a] : p; };
 const LEAD = { attaque: .42, tir: .59, G: .59 };   // le coup part un peu après le début du geste
 
@@ -110,8 +111,11 @@ export class Troops {
     const i = L.n; if (i >= this.max) return; L.n++; m.toArray(L.mesh.instanceMatrix.array, i * 16); const F = L.F.array, G = L.Gg.array, T = L.T.array;
     F[i * 4] = p.f; F[i * 4 + 1] = p.f1; F[i * 4 + 2] = p.w; G[i * 2] = p.g; G[i * 2 + 1] = p.wg; T[i * 4] = tint[0]; T[i * 4 + 1] = tint[1]; T[i * 4 + 2] = tint[2]; T[i * 4 + 3] = w;
   }
-  begin(t) { this.dt = Math.min(.1, Math.max(0, t - this.t)); this.t = t; for (const L of this.lots.values()) L.n = 0; for (const f of this.flags.values()) f.n = 0; }
+  /** Bélier et échelles : créés seulement si on en a besoin. */
+  get engins() { return this._E ??= new Engins(this.G, 48); }
+  begin(t) { this._E?.begin(); this.dt = Math.min(.1, Math.max(0, t - this.t)); this.t = t; for (const L of this.lots.values()) L.n = 0; for (const f of this.flags.values()) f.n = 0; }
   end() {
+    this._E?.end();
     const up = (a, n) => { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
     for (const L of this.lots.values()) { L.mesh.count = L.n; L.mesh.visible = L.n > 0; if (L.n) { up(L.mesh.instanceMatrix, L.n); up(L.F, L.n); up(L.Gg, L.n); up(L.T, L.n); } }
     for (const f of this.flags.values()) for (let i = 0; i < f.all.length; i++) f.all[i].visible = i < f.n;
@@ -141,10 +145,10 @@ export class Troops {
    * Dessine une unité. o = { id, t, run (m parcourus), speed, atk (s depuis le coup), cd (s avant le prochain), aim (vise quelqu'un), mel, dead (s depuis la mort, -1 sinon), cheer }
    */
   draw(type, arm, x, y, z, yaw, team, o) {
-    if (!A) return; arm = armOf(type, arm); const id = o.id, big = type === 'canon' || type === 'mortier', horse = type === 'cavalier' || type === 'dragon'; let lod = 0;
+    if (!A) return; arm = armOf(type, arm); const id = o.id, big = type === 'canon' || type === 'mortier' || type === 'belier', horse = type === 'cavalier' || type === 'dragon'; let lod = 0;
     if (this.eye) { _v.set(x, y + 1, z); if (!this.fr.intersectsSphere(this._sp ??= new THREE.Sphere(new V3(), 3.6)) && (this._sp.center.copy(_v), !this.fr.intersectsSphere(this._sp))) return; const h = this.px * 1.8 / Math.max(1, this.eye.distanceTo(_v)); lod = h > (MOBILE ? 330 : 210) && this.near < (MOBILE ? 10 : 26) ? (this.near++, 0) : h > (MOBILE ? 95 : 52) ? 1 : 2; }
     const sz = .965 + hash(id * 31) * .075, m = this._w ??= new M4(); m.compose(_v.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.setScalar(big ? 1 : sz));
-    if (big) return this.gun(type, arm, m, lod, team, o); if (horse) return this.rider(type, arm, m, lod, team, o);
+    if (type === 'belier') return this.belier(arm, m, lod, team, o); if (big) return this.gun(type, arm, m, lod, team, o); if (horse) return this.rider(type, arm, m, lod, team, o);
     const tenue = arm === 'etendard' ? 'etendard' : type; this.man(id, m, lod, tenue, arm, team, this.act(id, prise(arm)[0], o));
   }
   /** Choisit le geste d'un homme à pied. */
@@ -176,5 +180,10 @@ export class Troops {
     const mv = o.speed > .3, S = k ? [[-1.05, mv ? -1.3 : .75, mv ? 0 : 2.6, 'refouloir'], [1.05, -1.0, mv ? 0 : -.9, 'boutefeu']] : [[-1, -.5, mv ? 0 : 1.2, 'refouloir'], [1.05, -.6, mv ? 0 : -1.0, 'boutefeu']];
     S.forEach(([x, z, r, a], i) => { const q = id * 3 + 2e6 + i, load = i === 0 ? { cd: 9, atk: (o.atk % 1.7) } : o; _r.compose(_v.set(x, 0, z), _q.setFromAxisAngle(UP, dead ? r + i : r), _s.setScalar(1)); const mm = (this['_g' + i] ??= new M4()).multiplyMatrices(m, _r); this.man(q, mm, lod, 'servant', a, team, this.act(q, 'H', { ...o, ...load, id: q, aim: o.aim && !mv && (i || o.atk > 1 && o.atk < 4.4), dead: dead ? Math.max(0, o.dead - i * .3) : -1 })); });
   }
-  free() { for (const L of this.lots.values()) { L.mesh.geometry.dispose(); L.mesh.dispose(); } for (const f of this.flags.values()) for (const c of f.all) c.userData.free(); this.G.removeFromParent(); this.lots.clear(); }
+  /** Le bélier : une charrette couverte à 4 roues, poussée par quatre hommes à l'abri du toit. */
+  belier(arm, m, lod, team, o) {
+    const id = o.id, dead = o.dead >= 0, mv = o.speed > .3, cogne = !dead && !mv && o.atk < 2.9; this.engins.belier(m, arm, o);
+    for (let i = 0; i < 4; i++) { const q = id * 5 + 3e6 + i, x = i % 2 ? .52 : -.52, z = i < 2 ? .75 : -1.0; _r.compose(_v.set(dead ? x * 3.4 : x, 0, z), _q.setFromAxisAngle(UP, dead ? i * 1.7 : 0), _s.setScalar(.97)); const mm = (this['_h' + i] ??= new M4()).multiplyMatrices(m, _r); this.man(q, mm, lod, 'servant', 'pousse', team, cogne ? this.pose(q, A.h, 'D_attente', (o.t + i * .2) * FPS) : this.act(q, 'D', { ...o, id: q, aim: false, dead: dead ? Math.max(0, o.dead - i * .2) : -1 })); }
+  }
+  free() { this._E?.free(); for (const L of this.lots.values()) { L.mesh.geometry.dispose(); L.mesh.dispose(); } for (const f of this.flags.values()) for (const c of f.all) c.userData.free(); this.G.removeFromParent(); this.lots.clear(); }
 }

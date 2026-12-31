@@ -149,10 +149,10 @@ export class Terrain {
     this.obs.push({ b: null, c: [KEEP.x, KEEP.z, keepR + .7], on: true, cells: [] });
     this.segs = this.obs.filter(o => o.seg); this.S = 0; for (const o of this.segs) for (const v of o.seg) this.S = Math.max(this.S, v, -v);
     this.H = this.S; for (const o of this.obs) if (o.c) this.H = Math.max(this.H, o.c[0] + o.c[2], o.c[2] - o.c[0], o.c[1] + o.c[2], o.c[2] - o.c[1]);   // avec les maisons bâties dehors
-    this.blk = new Uint8Array(N * N); this.gate = new Int8Array(N * N).fill(-1); this.lot = [];
+    this.blk = new Uint8Array(N * N); this.gate = new Int8Array(N * N).fill(-1); this.mur = new Int16Array(N * N).fill(-1); this.dur = new Uint8Array(N * N); this.lot = [];
     for (const o of this.obs) {
       const s = o.seg || [o.c[0], o.c[1], o.c[0], o.c[1]], r = o.seg ? 1.07 : o.c[2] + .25, w = Math.max(r, o.seg ? 2.6 : o.c[2] + 1.6), x0 = cell(Math.min(s[0], s[2]) - w), x1 = cell(Math.max(s[0], s[2]) + w), z0 = cell(Math.min(s[1], s[3]) - w), z1 = cell(Math.max(s[1], s[3]) + w);
-      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const d = segd(O + (x + .5) * C, O + (z + .5) * C, s), k = z * N + x; if (d < w) (this.lot[k] ??= []).push(o); if (d < r) { this.blk[k]++; o.cells.push(k); if (o.b?.kind === 'porte') this.gate[k] = o.b.id; } }
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const d = segd(O + (x + .5) * C, O + (z + .5) * C, s), k = z * N + x; if (d < w) (this.lot[k] ??= []).push(o); if (d < r) { this.blk[k]++; o.cells.push(k); if (o.b?.kind === 'porte') this.gate[k] = o.b.id; if (o.b?.kind === 'mur') this.mur[k] = o.b.id; else this.dur[k]++; } }
     }
     this.dedans(); for (const b of B) if (b.kind !== 'tour') this.dehors(b); this.creuse();
   }
@@ -174,7 +174,7 @@ export class Terrain {
   creuse() { if (!this.fosse) return; const S = this.S + 12, a = cell(-S), b = cell(S); this.eau = new Uint8Array(N * N); for (let z = a; z <= b; z++) for (let x = a; x <= b; x++) { const X = O + (x + .5) * C, Z = O + (z + .5) * C, d = this.bord(X, Z); if (d > 4.4 && d < 9.4 && !this.pont(X, Z)) this.eau[z * N + x] = 1; } }
   dansFosse(x, z) { return this.fosse > 0 && !!this.eau[cell(z) * N + cell(x)]; }
   /** Un bâtiment tombe : le passage s'ouvre. */
-  tombe(b) { for (const o of this.obs) if (o.b === b && o.on) { o.on = false; for (const k of o.cells) { this.blk[k]--; if (b.kind === 'porte') this.gate[k] = -1; } } this.F.clear(); }
+  tombe(b) { for (const o of this.obs) if (o.b === b && o.on) { o.on = false; for (const k of o.cells) { this.blk[k]--; if (b.kind === 'porte') this.gate[k] = -1; if (b.kind === 'mur') { if (this.mur[k] === b.id) this.mur[k] = this.lot[k].find(q => q.on && q.b?.kind === 'mur' && q.cells.includes(k))?.b.id ?? -1; } else this.dur[k]--; } } this.F.clear(); }
   /** Y a-t-il un mur debout entre deux points ? (`sauf` = le bâtiment qu'on vise) */
   vue(ax, az, bx, bz, sauf = null) { const S = this.S + 1; if (ax > S && bx > S || ax < -S && bx < -S || az > S && bz > S || az < -S && bz < -S) return true; for (const o of this.segs) if (o.on && o.b !== sauf && cut(ax, az, bx, bz, o.seg)) return false; return true; }
   /** Peut-on marcher tout droit ? */
@@ -183,7 +183,7 @@ export class Terrain {
   champ(id, seeds, lourd, force) {
     const k0 = id + (lourd ? 'L' : ''), h = this.F.get(k0); if (h) { this.F.delete(k0); this.F.set(k0, h); return h; } const D = new Int32Array(N * N).fill(-1), Q = Array.from({ length: 512 }, () => []), slow = this.fosse ? Math.round(1 / FOSSES[this.fosse].slow * 2) / 2 : 1; let n = 0, d = 0; const T = new Int32Array(N * N).fill(1e9);
     for (const k of seeds()) { T[k] = 0; Q[0].push(k); n++; }
-    while (n) { const L = Q[d & 511]; for (let q = 0; q < L.length; q++) { const k = L[q]; n--; if (T[k] !== d || D[k] >= 0) continue; D[k] = d; const x = k % N, z = (k - x) / N; for (let m = 0; m < 8; m++) { const X = x + MOVES[m][0], Z = z + MOVES[m][1]; if (X < 0 || Z < 0 || X >= N || Z >= N) continue; const j = Z * N + X; let c = MOVES[m][2]; if (this.blk[j]) { if (!(force && this.gate[j] >= 0 && m < 4)) continue; c += 90; } if (m > 3 && (this.blk[z * N + X] || this.blk[Z * N + x])) continue; if (this.eau && this.eau[j]) { if (lourd && this.fosse > 2) continue; c = Math.round(c * slow); } if (d + c < T[j]) { T[j] = d + c; Q[(d + c) & 511].push(j); n++; } } } L.length = 0; d++; }
+    while (n) { const L = Q[d & 511]; for (let q = 0; q < L.length; q++) { const k = L[q]; n--; if (T[k] !== d || D[k] >= 0) continue; D[k] = d; const x = k % N, z = (k - x) / N; for (let m = 0; m < 8; m++) { const X = x + MOVES[m][0], Z = z + MOVES[m][1]; if (X < 0 || Z < 0 || X >= N || Z >= N) continue; const j = Z * N + X; let c = MOVES[m][2]; if (this.blk[j]) { if (m > 3 || !(force === 2 ? this.mur[j] >= 0 && !this.dur[j] : force && this.gate[j] >= 0)) continue; c += force === 2 ? 170 : 90; } if (m > 3 && (this.blk[z * N + X] || this.blk[Z * N + x])) continue; if (this.eau && this.eau[j]) { if (lourd && this.fosse > 2) continue; c = Math.round(c * slow); } if (d + c < T[j]) { T[j] = d + c; Q[(d + c) & 511].push(j); n++; } } } L.length = 0; d++; }
     this.F.set(k0, D); if (this.F.size > 60) this.F.delete(this.F.keys().next().value); return D;
   }
   autour(x, z, r, voir = true) { const L = [], a = cell(x - r), b = cell(x + r), c = cell(z - r), e = cell(z + r); for (let j = c; j <= e; j++) for (let i = a; i <= b; i++) { const X = O + (i + .5) * C, Z = O + (j + .5) * C; if (!this.blk[j * N + i] && near(X, Z, x, z) < r && (!voir || this.vue(X, Z, x, z))) L.push(j * N + i); } return L; }
@@ -200,19 +200,21 @@ export class Terrain {
     for (let s = 0; s < 9 && D[k] > 0; s++) { const q = this.bas(D, k); if (q < 0) break; const X = O + (q % N + .5) * C, Z = O + (Math.floor(q / N) + .5) * C; if (s > 0 && (this.gate[q] >= 0 || eau && eau[q] !== eau[k] || !(eau && eau[q] ? this.vue(x, z, X, Z) : this.droit(x, z, X, Z)))) break; best = [X, Z, q]; k = q; if (this.gate[q] >= 0) break; } return best;
   }
   versDrapeau(force, lourd, fx, fz) { return this.champ(force ? 'G' : 'D', () => this.autour(fx, fz, 2), lourd, force); }
+  /** Avec une échelle : par quel mur passer pour se rapprocher du drapeau ? Renvoie { b, x, z } (le numéro du mur et l'endroit), ou null. */
+  parDessus(x, z, fx, fz) { const D = this.champ('E', () => this.autour(fx, fz, 2), false, 2); let k = this.pied(D, x, z), n = 0; if (k < 0) return null; while (D[k] > 0 && n++ < 500) { if (this.blk[k] && this.mur[k] >= 0) return { b: this.mur[k], x: this.x(k), z: this.z(k) }; k = this.bas(D, k); if (k < 0) return null; } return null; }
   /** Peut-on entrer jusqu'au drapeau, portes ouvertes ? */
 passage() {
     const V = new Uint8Array(N * N), Q = this.autour(0, 1, 2), S = this.S + 3; for (const k of Q) V[k] = 1;
     while (Q.length) { const k = Q.pop(), x = k % N, z = (k - x) / N, X = O + (x + .5) * C, Z = O + (z + .5) * C; if (X > S || X < -S || Z > S || Z < -S) return true; for (let m = 0; m < 4; m++) { const j = (z + MOVES[m][1]) * N + x + MOVES[m][0]; if (!V[j] && (!this.blk[j] || this.gate[j] >= 0)) { V[j] = 1; Q.push(j); } } } return false;
   }
   /** Empêche un homme de traverser les murs. */
-  retient(u, ox, oz) {
+  retient(u, ox, oz, ami = false) {
     const L = this.lot[cell(u.z) * N + cell(u.x)]; if (!L) return; let hit = false;
-    for (let p = 0; p < 2; p++) for (const o of L) { if (!o.on) continue;
+    for (let p = 0; p < 2; p++) for (const o of L) { if (!o.on || ami && o.b?.kind === 'porte') continue;
       if (o.c) { const dx = u.x - o.c[0], dz = u.z - o.c[1], d = sq(dx * dx + dz * dz), r = o.c[2]; if (d < r) { if (d < .01) u.x += r; else { u.x = o.c[0] + dx / d * r - dz / d * .06; u.z = o.c[1] + dz / d * r + dx / d * .06; } } continue; }
       const a = o.seg, ax = a[2] - a[0], az = a[3] - a[1], l = ax * ax + az * az, t = ((u.x - a[0]) * ax + (u.z - a[1]) * az) / l, q = t < 0 ? 0 : t > 1 ? 1 : t, cx = a[0] + ax * q, cz = a[1] + az * q; let dx = u.x - cx, dz = u.z - cz, d = sq(dx * dx + dz * dz); const x = cut(ox, oz, u.x, u.z, a); if (d >= .95 && !x) continue; hit = true;
       if (t > 0 && t < 1) { const L2 = sq(l), nx = -az / L2, nz = ax / L2, s = (ox - a[0]) * nx + (oz - a[1]) * nz < 0 ? -1 : 1; u.x = cx + nx * s * .95; u.z = cz + nz * s * .95; } else if (d > .01) { u.x = cx + dx / d * .95; u.z = cz + dz / d * .95; } }
-    if (hit) for (const o of L) if (o.on && o.seg && cut(ox, oz, u.x, u.z, o.seg)) { u.x = ox; u.z = oz; return; }
+    if (hit) for (const o of L) if (o.on && o.seg && !(ami && o.b?.kind === 'porte') && cut(ox, oz, u.x, u.z, o.seg)) { u.x = ox; u.z = oz; return; }
   }
 }
 
