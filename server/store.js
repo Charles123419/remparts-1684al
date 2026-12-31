@@ -2,7 +2,11 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+/** L'adresse collée peut traîner des guillemets, des espaces ou « psql » devant : on ne garde que l'adresse. */
+export const adresse = t => { const s = (t || '').trim(); if (!s) return ''; const u = /postgres(?:ql)?:\/\/[^\s'"]+/.exec(s)?.[0]; if (!u) throw new Error('DATABASE_URL n’est pas une adresse PostgreSQL : elle doit commencer par postgresql://'); return u; };
+
 export async function openStore({ url = process.env.DATABASE_URL, file = process.env.DB_FILE || 'data/jeu.db' } = {}) {
+  url = adresse(url);
   let readAll, write, close;
   if (url) {
     const { default: pg } = await import('pg');

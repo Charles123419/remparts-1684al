@@ -2,7 +2,8 @@
 export const DEMO = !!window.REMPARTS_DEMO;
 
 class Online {
-  constructor() { this.on = () => {}; }
+  // Un hébergement gratuit s'endort sans visite pendant 15 minutes : une page ouverte le garde éveillé.
+  constructor() { this.on = () => {}; setInterval(() => { if (this.flux && !document.hidden) fetch('/sante').catch(() => {}); }, 5 * 60e3).unref?.(); }
   async call(name, body = {}) {
     let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' }); } catch { throw Object.assign(new Error('Pas de connexion au serveur.'), { net: true }); }
     const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Le serveur ne répond pas bien.'), { status: r.status, net: r.status >= 500 }); return j;

@@ -4,10 +4,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../server/index.js';
+import { adresse } from '../server/store.js';
 
 const boot = async o => { const s = await createServer(o); await new Promise(r => s.server.listen(0, r)); s.url = `http://localhost:${s.server.address().port}`; return s; };
 const client = s => { let cookie = ''; const f = async (name, body, h = {}) => { const r = await fetch(s.url + '/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie, ...h }, body: JSON.stringify(body || {}) }); const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; return { code: r.status, set: c, ...await r.json() }; }; f.cookie = () => cookie; return f; };
 
+test('l’adresse de la base est comprise même mal copiée', () => {
+  const u = 'postgresql://jeu:mot@ep-x-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'; for (const t of [u, ` ${u}\n`, `'${u}'`, `psql '${u}'`, `"${u}"`]) assert.equal(adresse(t), u); assert.equal(adresse(undefined), ''); assert.equal(adresse('  '), ''); assert.throws(() => adresse('mon mot de passe'), /postgresql/);
+});
 test('comptes, triche et fichiers', async () => {
   const s = await boot({ file: ':memory:' }); try {
     const a = client(s), b = client(s); assert.equal((await a('moi')).code, 401);
