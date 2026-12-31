@@ -27,13 +27,14 @@ La caméra marche sur `localhost`, mais sur un téléphone il faut une adresse e
 
 ## Mettre en ligne pour jouer avec tes amis
 
-Il faut trois comptes : GitHub (le code), Neon (les sauvegardes) et Render (le site).
+Il faut deux comptes gratuits : Neon (les sauvegardes) et Render (le site).
 Si tu es mineur, fais-le avec un parent.
 
-1. Mets ce dossier dans un dépôt GitHub.
-2. Sur [neon.tech](https://neon.tech), crée un projet et copie son adresse de connexion (`postgresql://…`). Elle est secrète.
-3. Sur [render.com](https://render.com), choisis **New > Blueprint**, puis ton dépôt. Colle l'adresse Neon dans `DATABASE_URL`.
-4. Render donne une adresse en `https` : envoie-la à tes amis.
+1. Sur [neon.tech](https://neon.tech), crée un projet et copie son adresse de connexion (`postgresql://…`). Elle est secrète : ne la mets jamais dans ce dépôt.
+2. Clique sur le bouton, puis colle l'adresse Neon dans `DATABASE_URL`.
+
+   [![Mettre en ligne sur Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Charles123419/remparts-1684al)
+3. Render donne une adresse en `https` : envoie-la à tes amis.
 
 Sur les offres gratuites, le site s'endort quand personne ne joue : la première visite peut être lente.
 Sans `DATABASE_URL`, les comptes disparaissent à chaque redémarrage du site.

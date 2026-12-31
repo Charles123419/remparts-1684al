@@ -4,6 +4,7 @@ services:
     name: remparts-1684
     runtime: node
     plan: free
+    region: frankfurt   # le plus proche de la France et de la Belgique
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /sante
