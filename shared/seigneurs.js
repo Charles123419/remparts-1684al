@@ -13,7 +13,10 @@ const NOMS = {
 };
 const h = (n, k) => { n = Math.imul(n * 31 + k * 977 + 7, 0x9E3779B1); n ^= n >>> 15; n = Math.imul(n, 0x85EBCA6B); n ^= n >>> 13; n = Math.imul(n, 0xC2B2AE35); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 const PARTS = { nul: { soldat: .7, mousquetaire: .3 }, moyen: { soldat: .42, mousquetaire: .3, grenadier: .06, sapeur: .06, cavalier: .1, garde: .04, canon: .02 }, fort: { soldat: .24, mousquetaire: .24, garde: .16, grenadier: .08, sapeur: .06, cavalier: .1, tireur: .06, canon: .04, mortier: .02 } };
-export const estSeigneur = i => i > 1 && (i % 3 === 2 || (i > 18 && i % 3 === 0 && h(i, 1) < .5));
+/** Joueurs et ordinateurs réunis, la carte garde ce nombre de châteaux : chaque joueur qui arrive prend la place d'un ordinateur. */
+export const PLACES = 18;
+/** Un joueur absent depuis plus longtemps laisse sa place à un ordinateur. Son château est gardé, il le retrouve en revenant. */
+export const ABSENCE = 3 * 24 * 60 * MIN;
 /** Fiche d'un seigneur : toujours la même pour un même emplacement. */
 function fiche(i) {
   const q = h(i, 2), rang = i === 2 ? 'nul' : i === 5 ? 'moyen' : i === 8 ? 'fort' : q < .38 ? 'nul' : q < .75 ? 'moyen' : 'fort', a = h(i, 3), b = h(i, 4), castle = rang === 'nul' ? 1 : rang === 'moyen' ? 2 + (a > .55) : a > .6 ? 5 : 4, n = TAILLE[castle] / PAS; let P;
@@ -26,14 +29,36 @@ function fiche(i) {
 
 export const seigneurs = {
   fillBots() {
-    if (!this.bots) return; const used = new Set(Object.values(this.p).map(p => p.slot)), humans = Object.values(this.p).filter(p => !p.npc && p.bot !== 'seigneur'), max = Math.max(48, ...humans.map(p => p.slot + 25)), n = { nul: 0, moyen: 0, fort: 0 };
-    for (let i = 0; i < max; i++) if (estSeigneur(i)) {
-      const F = fiche(i), k = n[F.rang]++, L = NOMS[F.rang]; if (used.has(i)) continue;
+    if (!this.bots) return; const all = Object.values(this.p), used = new Set(all.filter(p => !p.dort).map(p => p.slot)), la = all.filter(p => p.bot === 'seigneur'), n = { nul: 0, moyen: 0, fort: 0 };
+    let manque = (this.bots.places ?? PLACES) - la.length - all.filter(p => !p.npc && !p.dort && p.bot !== 'seigneur').length;
+    if (manque < 0) for (const p of la.sort((a, b) => b.slot - a.slot)) if (manque < 0 && this.libre(p)) { this.partir(p); manque++; }
+    for (let i = 0; manque > 0; i++) if (!this.isNpcSlot(i)) {
+      const F = fiche(i), k = n[F.rang]++, L = NOMS[F.rang]; if (used.has(i)) continue; manque--;
       const T = ['gueules', 'azur', 'sinople', 'pourpre', 'tenne', 'ciel', 'sanguine'], C = { nul: ['coeur', 'etoile', 'rien', 'chene'], moyen: ['lion', 'cheval', 'chateau', 'epees'], fort: ['crane', 'dragon', 'aigle', 'loup'] }[F.rang], a = F.rang === 'fort' ? 'sable' : T[Math.floor(h(i, 5) * 7)];
       const p = { id: 'bot' + i, bot: 'seigneur', rang: F.rang, name: L[k % L.length] + (k >= L.length ? ' ' + 'I'.repeat(Math.floor(k / L.length) + 1) : ''), slot: i, ...this.slotPos(i), v: 5, castle: F.castle, plan: F.plan, stock: 0, four: 9, color: { nul: '#8f8a80', moyen: ['#1d6f7c', '#55602a', '#7e2146', '#b8531f'][i % 4], fort: '#2a2826' }[F.rang],
         flag: { p: ['plein', 'croix', 'parti', 'chevron', 'fasce', 'bordure', 'losanges'][Math.floor(h(i, 6) * 7)], a, b: F.rang === 'fort' ? ['gueules', 'sanguine', 'pourpre'][i % 3] : 'argent', c: C[Math.floor(h(i, 7) * 4)], t: F.rang === 'fort' ? 'argent' : 'or' }, glory: { nul: 2, moyen: 18, fort: 60 }[F.rang] + Math.floor(h(i, 8) * 20), pts: 0, total: 0, best: 0, owned: [], friends: [], log: [], block: { start: 0, n: 0 }, shieldUntil: 0, created: this.now() };
       p.total = p.glory * 6; this.lever(p); this.p[p.id] = p; this.put(p);
     }
+  },
+  /** Un seigneur peut-il quitter la carte ? Pas au milieu d'une bataille, ni s'il marche sur quelqu'un. */
+  libre(p) { return !this.besieged(p.id) && !this.attackOf(p.id) && !Object.values(this.p).some(o => o.menace?.by === p.id) && !Object.values(this.rallies).some(r => r.target === p.id); },
+  partir(p) { delete this.p[p.id]; this.save('p:' + p.id, null); },
+  /** La place la plus proche du centre : vide, ou tenue par un ordinateur qui s'en va. Les vrais joueurs sont donc voisins. */
+  prendrePlace() {
+    const by = new Map(Object.values(this.p).filter(p => !p.dort).map(p => [p.slot, p])); let i = 0;
+    for (; ; i++) { if (this.isNpcSlot(i)) continue; const q = by.get(i); if (!q) break; if (q.bot === 'seigneur' && this.libre(q)) { this.partir(q); break; } } return i;
+  },
+  /** Le joueur est là : on note l'heure, et on lui rend sa place s'il était parti longtemps. */
+  voir(id) {
+    const p = this.p[id], now = this.now(); if (!p || p.npc || p.bot) return; const dort = p.dort; if (!dort && now - (p.vu || 0) < 10 * MIN) return; p.vu = now;
+    if (dort) { delete p.dort; const slot = this.prendrePlace(); Object.assign(p, { slot }, this.slotPos(slot)); p.shieldUntil = Math.max(p.shieldUntil, now + 20 * MIN); delete p.raidAt; if (p.clan) p.voyage = 1; } this.put(p);
+    if (dort) { this.fillNpcs(); this.fillBots(); this.emit(null, { t: 'carte', qui: { id, name: p.name } }); }
+  },
+  /** Range les châteaux des joueurs partis depuis longtemps : un ordinateur prend leur place. */
+  ranger() {
+    if (!this.bots) return; const now = this.now(); let n = 0;
+    for (const p of Object.values(this.p)) if (!p.npc && !p.bot && !p.dort) { if (!p.vu) { p.vu = now; this.put(p); } if (this.present(p.id)) this.voir(p.id); else if (now - p.vu > ABSENCE && !this.besieged(p.id) && !this.attackOf(p.id) && !this.rallyOf(p.id) && !Object.values(this.rallies).some(r => r.target === p.id)) { p.dort = 1; delete p.menace; this.put(p); n++; } }
+    const k = Object.keys(this.p).length; this.fillBots(); if (n || k !== Object.keys(this.p).length) this.emit(null, { t: 'carte' });
   },
   /** Remplit la garnison et le coffre d'un seigneur. */
   lever(p) {
@@ -54,9 +79,9 @@ export const seigneurs = {
   },
   /** Vie des seigneurs, une fois par seconde. */
   vivre(now) {
-    if (!this.bots) return; const { every = [60, 150], notice = 3, first = 20 } = this.bots, all = Object.values(this.p);
+    if (!this.bots) return; if (now - (this.rangeAt || 0) > MIN) { this.rangeAt = now; this.ranger(); } const { every = [60, 150], notice = 3, first = 20 } = this.bots, all = Object.values(this.p);
     for (const p of all) if (p.bot === 'seigneur' && p.relever && p.shieldUntil < now && !this.besieged(p.id) && !this.attackOf(p.id)) { delete p.relever; this.lever(p); this.put(p); }
-    for (const p of all) if (!p.npc && !p.bot) {
+    for (const p of all) if (!p.npc && !p.bot && !p.dort) {
       if (p.menace) { if (now >= p.menace.at) this.arriver(p); continue; }
       p.raidAt ??= now + first * MIN; if (now < p.raidAt) continue; const wait = () => { p.raidAt = now + (every[0] + this.rand() * (every[1] - every[0])) * MIN; };
       if (p.shieldUntil > now + notice * MIN || this.besieged(p.id) || this.attackOf(p.id)?.live) { p.raidAt = now + (1 + this.rand() * 2) * MIN; continue; }   // protégé : ils attendent

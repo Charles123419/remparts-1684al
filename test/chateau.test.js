@@ -45,7 +45,7 @@ test('le bois tombe avant la pierre, et le fossé ralentit', () => {
   const bois = temps('b', 0), pierre = temps('p', 0); assert.ok(bois < pierre * .8, `${bois} ${pierre}`); assert.ok(temps('b', 3, 'est') > temps('b', 0, 'est') + 20, 'fossé');
 });
 test('la carte est pleine de seigneurs : nuls, moyens et redoutables', () => {
-  const w = world({ bots: {} }), B = Object.values(w.g.p).filter(p => p.bot === 'seigneur'), n = r => B.filter(p => p.rang === r); assert.ok(B.length >= 18, B.length); for (const r of ['nul', 'moyen', 'fort']) assert.ok(n(r).length >= 4, r); assert.ok(Math.max(...n('nul').map(p => count(p.army))) < 12); assert.ok(Math.min(...n('fort').map(p => count(p.army))) > 80);
+  const w = world({ bots: {} }), B = Object.values(w.g.p).filter(p => p.bot === 'seigneur'), n = r => B.filter(p => p.rang === r); assert.equal(B.length, 16, 'dix-huit places, dont deux joueurs'); for (const r of ['nul', 'moyen', 'fort']) assert.ok(n(r).length >= 3, r); assert.ok(Math.max(...n('nul').map(p => count(p.army))) < 12); assert.ok(Math.min(...n('fort').map(p => count(p.army))) > 80);
   for (const p of B) { assert.ok(!P.verifier(p.plan, p.castle).err, p.name); const d = defenders(p.defense); for (const t of TYPES) assert.ok((d[t] || 0) <= (p.army[t] || 0)); } assert.equal(new Set(Object.values(w.g.p).map(p => p.slot)).size, Object.keys(w.g.p).length); assert.ok(w.g.viewMap(w.a.id).filter(p => p.rang).length === B.length);
   const again = new Game({ bots: {}, data: Object.fromEntries(Object.values(w.g.p).map(p => ['p:' + p.id, copie(p)])) }); assert.equal(Object.values(again.p).filter(p => p.bot).length, B.length, 'pas de doublons'); assert.equal(Object.values(new Game().p).filter(p => p.bot).length, 0, 'sans l’option, personne');
 });

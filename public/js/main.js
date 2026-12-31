@@ -5,7 +5,7 @@ import { Troops, team, loadTroops } from './soldiers3d.js';
 import { drawFlag, flagCanvas } from './flag.js';
 import { Workout, loadBrain } from './camera.js';
 import { api, DEMO } from './api.js';
-import { sfx, wake, isMute, setMute } from './audio.js';
+import { sfx, wake, isMute, setMute, musique, sansMusique, setMusique, ambiance, loin } from './audio.js';
 import { clanPage } from './clan.js';
 import { construire } from './build.js';
 import { chateauPage } from './chateau.js';
@@ -44,8 +44,16 @@ async function act(name, body, ok) { try { const r = await api.call(name, body);
 
 function setMe(m) {
   const up = me && m.pts > me.pts, castle = me && m.castle > me.castle; me = m; skew = m.now - Date.now(); $('h-name').textContent = m.name; $('h-castle').textContent = (m.tag ? m.tag + ', ' : '') + (m.tag ? CASTLES[m.castle].name.toLowerCase() : CASTLES[m.castle].name); { const c = $('h-flag'); drawFlag(c.getContext('2d'), m.flag, c.width, c.height); } $('h-pts').textContent = m.pts; if (up) { $('h-pts').classList.add('up'); setTimeout(() => $('h-pts').classList.remove('up'), 900); }
-  tickShield(); tickMenace(); if (stage instanceof HomeScene && !stage.fort) stage.set(page.avec(m)); page.guide(); if (castle) sfx.piece();
+  tickShield(); tickMenace(); if (stage instanceof HomeScene && !stage.fort) stage.set(page.avec(m)); page.guide(); if (castle) sfx.chantier();
 }
+// ---------- Musique et bruits de fond ----------
+// Le premier toucher réveille le son (les navigateurs l'interdisent avant), et chaque bouton fait un petit bruit.
+addEventListener('pointerdown', wake, true); addEventListener('keydown', wake, true); addEventListener('click', e => { if (e.target.closest?.('button')) sfx.clic(); }, true);
+const NATURE = [[() => sfx.piou(), .5, 5], [() => sfx.corbeau(), .16, 2], [() => sfx.vent(), .3, 2], [() => sfx.cloche(), .12, 1], [() => sfx.enclume(), .12, 1], [() => sfx.hennir(), .14, 1], [() => sfx.ouaf(), .1, 1], [() => sfx.cot(), .14, 1]]; let bruitA = 0;
+setInterval(() => {
+  const sport = !$('work').hidden, bat = stage instanceof BattleScene; musique(document.hidden ? null : bat || sport ? 'combat' : 'calme', sport ? .4 : bat ? .62 : 1); if (bat) return; if (sport || document.hidden || !stage) return ambiance(null);
+  const pluie = stage.light?.pluie ? 1 : 0; ambiance({ melee: 0, pluie }); const t = performance.now(); if (t < bruitA) return; bruitA = t + 3500 + Math.random() * 8000; let r = Math.random() * 14; for (const [f, v, p] of NATURE) if ((r -= p) < 0) { if (!(pluie && p === 5)) loin(f, v); break; }
+}, 700);
 let warned = false;
 function tickShield() {
   if (!me) return; const left = me.shieldUntil - now(), b = $('h-shield'), on = left > 0; b.classList.toggle('on', on); b.children[0].textContent = on ? clock(left) : 'Sans défense'; const n = me.block.until > now() ? me.block.n : 0;
@@ -95,14 +103,23 @@ function castlePanel() {
     me.guests.length > 0 && el('div', { class: 'box' }, el('b', {}, 'Renforts de tes amis'), ...me.guests.map(g => el('small', {}, `${g.name} : ${TYPES.filter(t => g.n[t]).map(t => low(t, g.n[t])).join(', ')}`))),
     el('h3', {}, 'Le reste'), el('button', { class: 'sm', onclick: invite }, 'Placer mes soldats'), el('button', { class: 'sm', onclick: () => go('chateau', 'journal') }, 'Journal et classement'), el('div', { class: 'facts' }, fact(`${hommes(me.army)}/${me.cap}`, 'soldats'), fact(count(defenders(me.defense)) + me.guests.reduce((n, g) => n + count(g.n), 0), 'en défense'), fact(me.glory, 'gloire')),
     el('button', { class: 'sm flagbtn', onclick: () => flagPanel() }, flagCanvas(me.flag, 60, 45), 'Changer mon drapeau'),
-    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; } }, isMute() ? 'Remettre le son' : 'Couper le son'), el('button', { class: 'sm', onclick: credits }, 'Crédits'), !DEMO && el('button', { class: 'sm', onclick: async () => { await act('sortie', {}); api.stop(); login(); } }, 'Se déconnecter'))]);
+    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; } }, isMute() ? 'Remettre le son' : 'Couper le son'), el('button', { class: 'sm', onclick: e => { setMusique(sansMusique()); e.target.textContent = sansMusique() ? 'Remettre la musique' : 'Couper la musique'; } }, sansMusique() ? 'Remettre la musique' : 'Couper la musique'), el('button', { class: 'sm', onclick: credits }, 'Crédits'), !DEMO && el('button', { class: 'sm', onclick: codePanel }, 'Changer d’appareil'))]);
 }
 const fact = (a, b) => el('div', {}, el('b', {}, a), el('span', {}, b));
+
+/** Le code secret : pour retrouver son château sur un autre appareil, ou si le lien du jeu change. */
+const garde = { lit: () => { try { return localStorage.getItem('code:' + me.id); } catch { return null; } }, met: (id, c) => { try { localStorage.setItem('code:' + id, c); } catch {} } }, beau = c => c.slice(0, 5) + '-' + c.slice(5);
+async function codePanel() {
+  sfx.clic(); let c = garde.lit(); if (!c) { const r = await act('code', {}); if (!r) return; c = r.secret; garde.met(me.id, c); }
+  open(false, el('h2', {}, 'Ton code secret'), el('p', { class: 'code' }, beau(c)), el('p', { class: 'note' }, `Sur un autre appareil, ouvre le lien du jeu, touche « J’ai déjà un château », puis écris ton pseudo (${me.name}) et ce code. Ne le montre à personne.`),
+    el('button', { class: 'main', onclick: async () => { try { await navigator.clipboard.writeText(beau(c)); toast('Code copié.', 'good'); } catch { toast('Copie impossible : note-le sur un papier.'); } } }, 'Copier le code'),
+    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: async () => { const r = await act('code', {}, 'Nouveau code. L’ancien ne marche plus.'); if (r) { garde.met(me.id, r.secret); codePanel(); } } }, 'Changer le code'), el('button', { class: 'sm', onclick: async () => { await act('sortie', {}); api.stop(); fresh = false; login(); } }, 'Quitter ce château'), el('button', { class: 'sm', onclick: () => go('chateau') }, 'Retour')));
+}
 
 const credits = () => open(false, el('h2', {}, 'Crédits'), ...[
   ['Soldats', 'Corps : MakeHuman (CC0). Mouvements : base de capture de l’université Carnegie Mellon, mocap.cs.cmu.edu, financée par la NSF (EIA-0196217). Uniformes et armes créés pour le jeu.'],
   ['Chevaux, arbres, herbes et sols', '0 A.D., Wildfire Games, licence CC BY-SA 3.0, modifiés pour le jeu.'],
-  ['Pierre, bois, roche et ciel', 'Poly Haven et ambientCG (CC0).'], ['Emblèmes des drapeaux', 'game-icons.net, licence CC BY 3.0 : Lorc, Delapouite et d’autres auteurs.'],
+  ['Pierre, bois, roche et ciel', 'Poly Haven et ambientCG (CC0).'], ['Musique', 'Canon de Johann Pachelbel (vers 1680) et La Folia, un air du XVIIe siècle. Domaine public, joués par le jeu.'], ['Emblèmes des drapeaux', 'game-icons.net, licence CC BY 3.0 : Lorc, Delapouite et d’autres auteurs.'],
   ['Outils', 'three.js, MediaPipe, polices IM Fell et Alegreya Sans.']].map(([a, b]) => el('div', { class: 'box' }, el('b', {}, a), el('small', {}, b))), el('button', { class: 'main', onclick: castlePanel }, 'Retour'));
 
 // ---------- Drapeau ----------
@@ -159,7 +176,7 @@ function armyPanel() {
   const seg = segs([['recruter', 'Recruter'], ['defense', 'Placer ma défense']], tab, k => { tab = k; armyPanel(); }); if (tab === 'defense') return defensePanel(seg); const cap = me.cap, tot = hommes(me.army);
   open(false, el('h2', {}, 'Ton armée'), seg, el('p', { class: 'note' }, `${tot} soldat${s(tot)} sur ${cap}. ${me.pts} pompe${s(me.pts)} à dépenser.`), tot >= cap && corps !== 'Siège' && el('div', { class: 'box' }, el('b', {}, me.pain <= me.logis ? 'Plus assez de pain !' : 'Ton château est plein !'), el('small', {}, me.pain <= me.logis ? `Ta boulangerie nourrit ${me.pain} soldats.${me.pain === me.logis ? ' Ton château est plein aussi.' : ' Agrandis-la pour en recruter plus.'}` : 'Il n’y a plus de lits. Agrandis ton château pour loger plus de soldats.'), me.pain < me.logis && me.four < FOUR_MAX ? el('button', { class: 'sm', disabled: me.pts < FOURS[me.four + 1].cost, onclick: async () => { if (await act('four', {}, `Du pain pour ${FOURS[me.four + 1].pain} soldats !`)) { sfx.piece(); armyPanel(); } } }, `Agrandir le four : ${FOURS[me.four + 1].cost} pompes`) : el('button', { class: 'sm', onclick: () => go('chateau') }, 'Voir mon château')), segs(Object.keys(CORPS).map(k => [k, k]), corps, k => { corps = k; armyPanel(); }), corps === 'Siège' && el('p', { class: 'note' }, 'Pour entrer dans un château fermé, il te faut une échelle pour passer par-dessus le mur, ou un bélier pour casser la porte.'), corps === 'Siège' && carteEchelles(), ...CORPS[corps].map(t => {
     const u = UNITS[t], l = me.train[t] || 1, tc = TRAIN_COST[l], mine = armOf(t, me.arms?.[t]), arm = look[t] || mine, A = ARMS[t][arm], own = !A.cost || me.owned.includes(`${t}.${arm}`), st = statsOf(t, arm), max = Math.min(u.belier ? MAX_BELIERS - (me.army.belier || 0) : cap - tot, Math.floor(me.pts / u.cost)), m = 1 + .15 * (l - 1), num = v => String(Math.round(v * 10) / 10).replace('.', ',');
-    const buy = (n, txt) => el('button', { class: 'buy', disabled: n < 1 || n > max, title: tot + n > cap && !u.belier ? 'Plus de place ou plus de pain' : `${n * u.cost} pompes`, onclick: async () => { if (await act('recruter', { type: t, n })) { sfx.piece(); armyPanel(); } } }, txt);
+    const buy = (n, txt) => el('button', { class: 'buy', disabled: n < 1 || n > max, title: tot + n > cap && !u.belier ? 'Plus de place ou plus de pain' : `${n * u.cost} pompes`, onclick: async () => { if (await act('recruter', { type: t, n })) { sfx.recrue(); armyPanel(); } } }, txt);
     const plus = ouvert.has(t); return el('div', { class: 'unit' }, portrait(t, arm), el('div', { class: 'info' }, el('header', {}, el('b', {}, u.name), el('span', {}, `Tu en as ${me.army[t] || 0}`)), el('p', {}, u.desc), plus && el('dl', {}, ...[['Vie', num(st.hp * m)], ['Dégâts', num(st.dmg * m)], ['Portée', `${num(st.range)} m`], ['Vitesse', num(st.speed)]].flatMap(([a, b]) => [el('div', {}, el('dt', {}, a), el('dd', {}, b))]))),
       el('div', { class: 'row' }, buy(1, me.pts < u.cost ? `Il te manque ${u.cost - me.pts} pompe${s(u.cost - me.pts)}` : max < 1 ? (u.belier ? 'Tu en as le maximum' : 'Plus de place') : `${u.belier ? 'Acheter' : 'Recruter'} 1 : ${u.cost} pompes`), max >= 5 && buy(5, `Recruter 5 : ${u.cost * 5}`), max > 1 && max !== 5 && buy(max, `+ ${max}`)), el('button', { class: 'sm', ariaExpanded: plus, onclick: () => { sfx.clic(); plus ? ouvert.delete(t) : ouvert.add(t); armyPanel(); } }, plus ? 'Cacher les armes' : 'Armes et entraînement'),
       plus && el('div', { class: 'arms' }, ...Object.entries(ARMS[t]).map(([k, q]) => { const o = !q.cost || me.owned.includes(`${t}.${k}`); return el('button', { class: (k === arm ? 'on' : '') + (k === mine ? ' eq' : ''), ariaPressed: k === arm, onclick: () => { sfx.clic(); look[t] = k; armyPanel(); } }, el('b', {}, q.name), el('small', {}, k === mine ? 'Équipée' : o ? 'À toi' : `${q.cost} pompes`)); })),
@@ -216,17 +233,22 @@ function journal() {
 
 // ---------- Carte ----------
 const infos = () => ({ menace: me?.menace, clans, rallies: clan.view?.clan?.rallies || [] });
-async function refreshMap() { try { const r = await api.call('carte'); map = r.map; clans = r.clans; if (stage instanceof MapScene) stage.set(map, infos()); if (target) { const m = map.find(p => p.id === target.id); if (m && stage instanceof MapScene && !groups && !sheet.hidden) pick(m); } } catch (e) { if (e.status === 401) login(); else toast(e.message, 'bad'); } }
+async function refreshMap() { try { const r = await api.call('carte'); map = r.map; clans = r.clans; joueurs(); if (stage instanceof MapScene) stage.set(map, infos()); if (target) { const m = map.find(p => p.id === target.id); if (m && stage instanceof MapScene && !groups && !sheet.hidden) pick(m); } } catch (e) { if (e.status === 401) login(); else toast(e.message, 'bad'); } }
 let groups = null;
 // Chercher un joueur par son pseudo : la caméra vole jusqu'à son château.
 const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 function suggest() {
   const q = plain($('f-in').value), L = $('f-list'), all = map.filter(p => !p.me), hit = q ? all.filter(p => plain(p.name).includes(q)).sort((a, b) => plain(b.name).startsWith(q) - plain(a.name).startsWith(q) || a.npc - b.npc || b.friend - a.friend || b.glory - a.glory).slice(0, 7) : all.filter(p => p.friend).sort((a, b) => a.name.localeCompare(b.name));
-  $('f-me').hidden = !!q; L.replaceChildren(...(!q ? [el('small', {}, hit.length ? 'Tes amis' : 'Tape le pseudo d’un ami. Tu pourras l’ajouter à ta liste depuis son château.')] : hit.length ? [] : [el('small', {}, `Personne ne s’appelle « ${$('f-in').value.trim()} » ici.`)]), ...hit.map(p => el('button', { type: 'button', onclick: () => fly(p) }, flagCanvas(p.flag, 44, 33), el('span', {}, el('b', {}, p.name), el('small', {}, p.fort ? 'Forteresse de clan' : p.npc ? 'Fort de brigands' : `${p.rang ? `${RANGS[p.rang].name}, ` : ''}${CASTLES[p.castle].name}, ${p.glory} de gloire`)), p.ally ? el('em', {}, 'Clan') : p.friend && el('em', {}, 'Ami')))); L.hidden = false; return hit;
+  L.replaceChildren(...(!q ? [el('small', {}, hit.length ? 'Tes amis' : 'Tape le pseudo d’un ami. Tu pourras l’ajouter à ta liste depuis son château.')] : hit.length ? [] : [el('small', {}, `Personne ne s’appelle « ${$('f-in').value.trim()} » ici.`)]), ...hit.map(p => el('button', { type: 'button', onclick: () => fly(p) }, flagCanvas(p.flag, 44, 33), el('span', {}, el('b', {}, p.name), el('small', {}, p.fort ? 'Forteresse de clan' : p.npc ? 'Fort de brigands' : `${p.rang ? `${RANGS[p.rang].name}, ` : ''}${CASTLES[p.castle].name}, ${p.glory} de gloire`)), p.ally ? el('em', {}, 'Clan') : p.friend && el('em', {}, 'Ami')))); L.hidden = false; return hit;
 }
 const flyTo = id => { const m = map.find(p => p.id === id); if (m) fly(m); };
-function fly(p) { $('f-in').blur(); $('f-in').value = ''; $('f-list').hidden = true; if (!(stage instanceof MapScene)) return; const m = stage.show(p.id); if (m) { sfx.clic(); pick(m, true); } }
-$('f-in').oninput = $('f-in').onfocus = suggest; $('find').onsubmit = e => { e.preventDefault(); const h = suggest(); if (h.length && $('f-in').value.trim()) fly(h[0]); }; $('f-me').onclick = () => { const m = map.find(p => p.me); if (m) fly(m); };
+function fly(p) { $('f-in').blur(); $('f-in').value = ''; $('f-list').hidden = true; if (!(stage instanceof MapScene)) return; const m = stage.show(p.id); if (m) { sfx.vole(); pick(m, true); } }
+$('f-in').oninput = $('f-in').onfocus = suggest; $('find').onsubmit = e => { e.preventDefault(); const h = suggest(); if (h.length && $('f-in').value.trim()) fly(h[0]); };
+/** Les vrais joueurs, en ligne d'abord : on touche un nom, la caméra vole chez lui. */
+function joueurs() {
+  const L = map.filter(p => !p.npc && (DEMO ? p.me : !p.bot)).sort((a, b) => !!b.me - !!a.me || b.on - a.on || b.friend - a.friend || a.name.localeCompare(b.name)), B = $('joueurs'), max = innerWidth < 700 ? 4 : 8, k = JSON.stringify([max, L.map(p => [p.id, p.name, p.on, p.flag])]); B.hidden = false; if (B.k === k) return; B.k = k;
+  B.replaceChildren(...L.slice(0, max).map(p => el('button', { type: 'button', class: (p.on ? 'on' : '') + (p.me ? ' moi' : ''), title: p.on ? 'En ligne' : 'Absent', onclick: () => flyTo(p.id) }, el('i', {}), el('span', {}, p.me ? `${p.name} (toi)` : p.name))), ...(L.length > max ? [el('small', {}, `et ${L.length - max} autre${s(L.length - max)}`)] : []));
+}
 addEventListener('pointerdown', e => { if (!$('find').contains(e.target)) { $('f-list').hidden = true; } });
 
 function pick(m, flown) {
@@ -331,16 +353,16 @@ const clan = clanPage({ el, act, open, segs, step, fact, clock, now, toast, flag
   nav: (v, sub) => go(v, sub), stage: v => { if (view === v && !(stage instanceof BattleScene)) homeStage(v); }, fly: id => { go('carte', id); }, changed: v => { if (view === 'clan' && !(stage instanceof BattleScene)) homeStage('clan'); if (stage instanceof MapScene) stage.set(map, infos()); } });
 
 // ---------- Entrée ----------
-let fresh = DEMO;
+let fresh = true;
 const SHOW = { name: '', color: '#1f479b', flag: { p: 'semis', a: 'azur', b: 'or', c: 'rien', t: 'or' }, arms: {}, castle: 3, plan: (() => { const P = MODELES.octogone.f(TAILLE[3] / PAS, 'p'); P.fosse = 3; return garnir(P, 3, ['boulangerie', 'moulin', 'chapelle', 'maison', 'maison', 'forge', 'mare', 'fontaine', 'poulailler', 'pommier', 'nichoir', 'potager', 'niche', 'nichoir', 'charrette', 'feu', 'rosier'], 4); })(), army: { soldat: 34, mousquetaire: 34, garde: 6, cavalier: 7, dragon: 4, canon: 2, tambour: 2 }, train: {}, defense: { rempart: { mousquetaire: 16 }, porte: { soldat: 8, garde: 2 }, donjon: { tambour: 1 } } };
 function login() {
   chantier?.stop(); page.fin(); me = null; page.guide(); $('menace').hidden = $('hud').hidden = $('nav').hidden = sheet.hidden = $('find').hidden = true; $('auth').hidden = false; if (!(stage instanceof HomeScene) || stage.me !== SHOW) setStage(new HomeScene(R, SHOW, { show: true })); form();
 }
-function form() { $('a-ok').textContent = DEMO ? 'Commencer' : fresh ? 'Créer mon château' : 'Entrer dans mon château'; $('a-swap').textContent = fresh ? 'J’ai déjà un compte' : 'Première fois ? Créer mon compte'; $('a-swap').hidden = $('a-passbox').hidden = DEMO; $('a-pass').autocomplete = fresh ? 'new-password' : 'current-password'; $('a-pass').required = !DEMO; if (DEMO) $('a-sub').textContent = 'Démo solo : ton château contre l’ordinateur, sur cet appareil. Fais des pompes, lève une armée, prends leurs forts.'; }
+function form() { $('a-ok').textContent = fresh ? 'Jouer' : 'Retrouver mon château'; $('a-swap').textContent = fresh ? 'J’ai déjà un château' : 'Je suis nouveau'; $('a-swap').hidden = DEMO; $('a-passbox').hidden = fresh; $('a-pass').required = !fresh; $('a-sub').textContent = DEMO ? 'Démo solo : ton château contre l’ordinateur, sur cet appareil.' : fresh ? 'Choisis un pseudo et retrouve tes amis sur la carte.' : 'Ton code est dans ton château, bouton « Changer d’appareil ». Un ancien mot de passe marche aussi.'; }
 $('a-swap').onclick = () => { fresh = !fresh; $('a-err').textContent = ''; form(); };
-$('a-form').onsubmit = async e => { e.preventDefault(); wake(); $('a-ok').disabled = true; $('a-err').textContent = ''; try { const r = await api.call(fresh ? 'inscription' : 'connexion', { name: $('a-name').value, pass: $('a-pass').value }); $('a-pass').value = ''; enter(r.me, fresh); } catch (x) { $('a-err').textContent = x.message; } finally { $('a-ok').disabled = false; } };
+$('a-form').onsubmit = async e => { e.preventDefault(); wake(); $('a-ok').disabled = true; $('a-err').textContent = ''; try { const r = await api.call(fresh ? 'inscription' : 'connexion', { name: $('a-name').value, pass: $('a-pass').value }); $('a-pass').value = ''; if (r.secret) garde.met(r.me.id, r.secret); enter(r.me, fresh); if (r.note) toast('Le lien change à chaque lancement du jeu : note ton code secret pour revenir.', '', ['Voir mon code', codePanel]); } catch (x) { $('a-err').textContent = x.message; } finally { $('a-ok').disabled = false; } };
 function enter(m, isNew) {
-  $('auth').hidden = true; $('hud').hidden = $('nav').hidden = false; chantier?.stop(); stage?.free(); stage = null; setMe(m); clan.reset(); go('chateau'); clan.load(); let q;
+  $('auth').hidden = true; $('hud').hidden = $('nav').hidden = false; chantier?.stop(); stage?.free(); stage = null; setMe(m); clan.reset(); go('carte'); clan.load(); let q;
   api.listen(e => {
     const co = stage instanceof BattleScene && stage.co && stage.b.id === e.b ? stage : null, inFight = stage instanceof BattleScene;
     if (e.t === 'ordre') co?.onOrder(e.i, e.o); if (e.t === 'la') co?.onParts(e.parts); if (e.t === 'signal') co?.onSignal(e); if (e.t === 'fin') setTimeout(() => co?.finish(), 600);
@@ -348,11 +370,11 @@ function enter(m, isNew) {
     if (e.t === 'clan') clan.refresh(); if (e.t === 'mot') clan.word(e.m);
     if (e.t === 'assaut') { sfx.tambour(); if (e.parts.includes(me?.id) && !inFight && $('work').hidden && $('over') == null) watch(e.b); else if (!inFight) toast(e.msg, 'good', $('work').hidden && [e.parts.includes(me?.id) ? 'Rejoindre' : 'Regarder', () => watch(e.b)]); }
     if (e.t === 'alerte') { if (!(co?.camp === 'D' || inFight && stage.camp === 'D' && !e.bat)) toast(e.msg, e.good ? 'good' : 'bad', !inFight && $('work').hidden && (e.def ? ['Défendre', () => { wake(); watch(e.bat); }] : e.bat ? ['Regarder', () => watch(e.bat)] : e.clan && view !== 'clan' ? ['Voir', () => go('clan')] : null)); if (!e.good) sfx.tambour(); if (e.clan) clan.refresh(); api.call('moi').then(r => me && setMe(r.me)).catch(() => {}); }
-    if (e.t === 'carte') { if ((view === 'carte' || view === 'journal') && !inFight) { clearTimeout(q); q = setTimeout(refreshMap, 400); } if (stage instanceof BattleScene && stage.co && e.again) stage.hooks.resync(); }
+    if (e.t === 'carte') { if (e.qui && e.qui.id !== me?.id && !DEMO && !inFight && $('work').hidden) { sfx.arrivee(); toast(`${e.qui.name} arrive sur la carte !`, 'good', ['Voir', () => go('carte', e.qui.id)]); } if ((view === 'carte' || view === 'journal') && !inFight) { clearTimeout(q); q = setTimeout(refreshMap, 400); } if (stage instanceof BattleScene && stage.co && e.again) stage.hooks.resync(); }
   });
   // Page fermée en pleine bataille : on la termine avec les ordres déjà donnés.
   if (m.attacking && m.live) watch(m.attacking); else if (m.attacking) api.call('ordres', { id: m.attacking, list: [], done: true }).then(r => { setMe(r.me); const e = r.me.log[0]; toast(`Ta bataille s’est finie sans toi : ${r.res.win ? 'victoire' : 'défaite'} contre ${e.who}. Tu peux la revoir dans le journal.`, r.res.win ? 'good' : 'bad'); }).catch(() => {});
-  if (isNew) toast('Bienvenue ! Ton fort est protégé 20 minutes. Suis tes missions pour apprendre à jouer.', 'good');
+  if (isNew) toast('Bienvenue ! Ton château est en rouge. Il est protégé 20 minutes.', 'good');
 }
 const part = [0, 0], bar = i => v => { part[i] = v; $('b-bar').style.transform = `scaleX(${part[0] * .6 + part[1] * .4})`; };
 try { await Promise.all([loadDecor(bar(0)), loadTroops(bar(1))]); } catch { $('b-txt').textContent = 'Le jeu n’a pas pu se charger. Vérifie ta connexion et recharge la page.'; throw new Error('chargement impossible'); }

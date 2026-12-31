@@ -60,7 +60,7 @@ export class Game {
 
   // ---------- Création ----------
   fillNpcs() {
-    const used = new Set(Object.values(this.p).map(p => p.slot)), humans = Object.values(this.p).filter(p => !p.npc && p.bot !== 'seigneur');
+    const used = new Set(Object.values(this.p).filter(p => !p.dort).map(p => p.slot)), humans = Object.values(this.p).filter(p => !p.npc && !p.dort && p.bot !== 'seigneur');
     const max = Math.max(18, ...humans.map(p => p.slot + 13)) + 3 * Object.values(this.p).filter(p => p.npc && p.clan).length;   // plus il y a de forts conquis, plus le monde s'agrandit
     for (let i = 0; i < max; i++) if (isNpcSlot(i) && !used.has(i)) {
       const k = (i - 1) / 3, lvl = k < 3 ? 1 : k < 5 ? 2 : 1 + Math.floor(hash(i + 900) * 5);
@@ -81,11 +81,11 @@ export class Game {
     p.train = Object.fromEntries(TYPES.map(t => [t, [1, 1, 1, 2, 2, 3][l]])); p.army = defenders(p.defense);
   }
   addPlayer(name) {
-    const used = new Set(Object.values(this.p).map(p => p.slot)); let slot = 0; while (used.has(slot) || isNpcSlot(slot)) slot++;
+    const slot = this.prendrePlace();
     const id = this.uid(), humans = Object.values(this.p).filter(p => !p.npc && p.bot !== 'seigneur').length;
     const p = { id, name, slot, ...slotPos(slot), color: COLORS[humans % COLORS.length], castle: 1, glory: 0, pts: START.pts, total: 0, best: 0, stock: START.stock, four: 1, plan: depart(), army: { ...START.army }, train: ones(),
-      defense: structuredClone(START.defense), arms: freeArms(), owned: [], friends: [], flag: defaultFlag(humans), v: VERSION, shieldUntil: this.now() + PROTECT_MS, block: { start: 0, n: 0 }, log: [], created: this.now() };
-    this.p[id] = p; this.put(p); this.fillNpcs(); this.fillBots(); this.emit(null, { t: 'carte' }); return p;
+      defense: structuredClone(START.defense), arms: freeArms(), owned: [], friends: [], flag: defaultFlag(humans), v: VERSION, shieldUntil: this.now() + PROTECT_MS, block: { start: 0, n: 0 }, log: [], created: this.now(), vu: this.now() };
+    this.p[id] = p; this.put(p); this.fillNpcs(); this.fillBots(); this.emit(null, { t: 'carte', qui: { id, name } }); return p;
   }
   me(id) { return this.p[id] || no('Joueur inconnu.'); }
 
@@ -96,7 +96,7 @@ export class Game {
   }
   viewMap(id) {
     const now = this.now(), mine = new Set(this.me(id).friends), my = this.p[id].clan, G = {}; for (const p of Object.values(this.p)) for (const a of p.aid || []) G[a.to] = (G[a.to] || 0) + count(a.n);
-    return Object.values(this.p).map(p => ({ id: p.id, name: p.name, x: p.x, z: p.z, color: p.color, flag: this.flagOn(p), castle: p.castle, npc: !!p.npc, fort: !!p.fort, bot: !!p.bot, ...(p.rang && { rang: p.rang }), ...(p.plan && { plan: { ...p.plan, deco: p.plan.deco.filter(d => d[0] === 'maison' || d[0] === 'moulin' || d[0] === 'chapelle') } }), clan: p.clan || null, ally: !!my && p.clan === my, me: p.id === id, friend: mine.has(p.id), glory: p.glory, total: p.total || 0,
+    return Object.values(this.p).filter(p => !p.dort || p.id === id).map(p => ({ id: p.id, name: p.name, ...(!p.npc && !p.bot && { on: this.online(p.id) }), x: p.x, z: p.z, color: p.color, flag: this.flagOn(p), castle: p.castle, npc: !!p.npc, fort: !!p.fort, bot: !!p.bot, ...(p.rang && { rang: p.rang }), ...(p.plan && { plan: { ...p.plan, deco: p.plan.deco.filter(d => d[0] === 'maison' || d[0] === 'moulin' || d[0] === 'chapelle') } }), clan: p.clan || null, ally: !!my && p.clan === my, me: p.id === id, friend: mine.has(p.id), glory: p.glory, total: p.total || 0,
       shieldUntil: p.shieldUntil > now ? p.shieldUntil : 0, garrison: count(defenders(p.defense)) + (G[p.id] || 0), power: power(p.npc ? p.army : defenders(p.defense), p.train, p.castle) + (G[p.id] || 0) * 9, besieged: this.besieged(p.id) }));
   }
   /** Est-ce son château qu'on attaque ? Alors c'est lui qui commande la garnison. */

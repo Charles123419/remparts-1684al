@@ -102,7 +102,16 @@ Pour tout placer soi-même : **Château > Ouvrir le chantier**. Tout s'y fait au
 | Démolir | rend des matériaux, qui servent à reconstruire (jamais des pompes) |
 | Boulangerie | nourrit 10 soldats au début ; l'agrandir coûte des pompes (8 agrandissements, jusqu'à 250 soldats) |
 
+### Entrer dans le jeu
+
+On ouvre le lien, on écrit un pseudo, et on arrive sur la carte avec tous les autres joueurs. Un point vert montre ceux qui sont en ligne.
+Le navigateur se souvient du joueur. Pour revenir depuis un autre appareil, il faut le pseudo et le code secret (château, « Changer d'appareil »).
+
 ### Les châteaux de l'ordinateur
+
+La carte garde 18 places (`PLACES`), en plus des forts de brigands. Un joueur qui arrive prend la place d'un ordinateur, près du centre.
+Un joueur absent depuis 3 jours (`ABSENCE`) est remplacé par un ordinateur. Son château est gardé : il le retrouve, protégé 20 minutes, dès qu'il revient.
+
 
 La carte est peuplée de seigneurs joués par l'ordinateur : faciles, moyens ou redoutables.
 Quand ton bouclier est baissé, l'un d'eux marche parfois sur ton château. Tu es prévenu 3 minutes avant, et il peut gagner. Tu peux commander ta défense en direct.
@@ -132,6 +141,7 @@ Tous les chiffres sont dans `shared/rules.js`.
 - `shared/plan.js` : les châteaux dessinés (prix, vérification, déplacements) ; `public/js/build.js` : l'écran « Construire » ; `public/js/vie.js` : les décors et ce qu'ils font
 - `server/` : comptes, sauvegarde, triche, messages en direct
 - `public/js/` : 3D, bataille, caméra (`pushup.js` décide ce qui est une vraie pompe)
+- `public/js/musique.js` et `audio.js` : la musique et tous les sons, fabriqués par le navigateur
 - `public/art/` : soldats, chevaux, pierres, sols et ciel ; `atelier/` contient les programmes (Python et Blender) qui les ont fabriqués
 - `test/` : `npm test`
 - `scripts/build-demo.mjs` : version solo sans serveur
@@ -149,4 +159,5 @@ envoyer de fausses pompes. Entre amis, ça suffit.
 - Chevaux, arbres, herbes et une partie des sols : [0 A.D.](https://play0ad.com), Wildfire Games, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Fichiers modifiés : `public/art/cheval_*`, `arbres.*`, `herbe_*`, `terre_*`, `pave_*`, `roche_c.webp` et les chevaux de `troupes.bin` restent sous cette licence.
 - Pierre, bois, roche et ciel : Poly Haven et ambientCG (CC0).
 - Emblèmes des drapeaux : [game-icons.net](https://game-icons.net), Lorc, Delapouite et d'autres auteurs, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- Musique : Canon de Johann Pachelbel (vers 1680) et La Folia (XVIIe siècle), domaine public, joués par `public/js/musique.js`.
 - three.js (MIT), MediaPipe (Apache 2.0), polices IM Fell et Alegreya Sans (OFL).

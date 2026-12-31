@@ -16,13 +16,15 @@ Sur Mac
 Ensuite
 3. Une page s'ouvre dans ton navigateur. Attends que le lien apparaisse.
 4. Clique sur "Copier le lien" et envoie-le à tes amis.
-5. Clique sur "Jouer" et crée ton compte. Tes amis font pareil avec le lien.
+5. Clique sur "Jouer" et choisis un pseudo. Tes amis font pareil avec le lien.
    Vous êtes tous sur la même carte.
 
 BON À SAVOIR
 - Toi seul télécharges le jeu. Tes amis ouvrent juste le lien.
 - Le jeu marche tant que la fenêtre noire est ouverte et ton ordinateur allumé.
-- Le lien change à chaque lancement : renvoie le nouveau à tes amis.
+- Le lien change à chaque lancement : renvoie le nouveau à tes amis. Pour
+  retrouver leur château, ils tapent leur pseudo et leur code secret
+  (dans le château, bouton "Changer d'appareil").
 - Vos châteaux sont gardés dans jeu/data. Ne supprime pas ce dossier.
 - La première fois, il faut télécharger environ 150 Mo.
 - Envoie le lien seulement à des gens que tu connais.

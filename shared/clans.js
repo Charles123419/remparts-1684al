@@ -97,7 +97,7 @@ export const clans = {
   },
   learn(id, k) { const c = this.myClan(id, 1); if (!Object.hasOwn(SAVOIRS, k)) no('Ce savoir n’existe pas.'); const l = c.savoirs[k] || 0; if (l >= 3) no('Niveau maximum atteint.'); if (this.fortLvl(c) < l + 1) no(`Il faut d’abord bâtir : ${CASTLES[FORT_MIN + l].name}.`); const q = SAVOIR_COST[l]; if (c.chest < q) no(`Il manque ${q - c.chest} pompe${s(q - c.chest)} au trésor.`); c.chest -= q; c.savoirs[k] = l + 1; this.tell(c, `Nouveau savoir : ${SAVOIRS[k].name}, niveau ${l + 1}.`, { sys: 1 }); this.stir(c); return this.viewClan(id); },
   /** Place libre la plus proche de quelqu'un. */
-  nearSlot(q) { const used = new Set(Object.values(this.p).map(p => p.slot)); let best = -1, bd = 1e18; for (let i = 0, n = Math.max(...used) + 40; i < n; i++) if (!used.has(i) && !this.isNpcSlot(i)) { const a = this.slotPos(i), d = (a.x - q.x) ** 2 + (a.z - q.z) ** 2; if (d < bd) { bd = d; best = i; } } return best; },
+  nearSlot(q) { const used = new Set(Object.values(this.p).filter(p => !p.dort).map(p => p.slot)); let best = -1, bd = 1e18; for (let i = 0, n = Math.max(...used) + 40; i < n; i++) if (!used.has(i) && !this.isNpcSlot(i)) { const a = this.slotPos(i), d = (a.x - q.x) ** 2 + (a.z - q.z) ** 2; if (d < bd) { bd = d; best = i; } } return best; },
   moveNear(id) {
     const c = this.myClan(id), p = this.p[id], chef = Object.keys(c.members).find(m => c.members[m].role === 'chef'), a = this.fortOf(c) || (chef !== id ? this.p[chef] : null) || no('Construisez d’abord une forteresse.');
     if (this.besieged(id) || this.attackOf(id)) no('Impossible pendant une bataille !'); const slot = this.nearSlot(a), q = this.slotPos(slot), d = (x, z) => Math.hypot(x - a.x, z - a.z); if (d(q.x, q.z) >= d(p.x, p.z) - 5) no('Tu es déjà à la meilleure place.');
@@ -122,7 +122,7 @@ export const clans = {
   // ---------- Assaut commun ----------
   /** Peut-on attaquer cette place ? Renvoie le message d'erreur, ou null. */
   refuseTarget(id, o) {
-    const p = this.p[id], now = this.now(); if (o.id === id) return 'Tu ne peux pas t’attaquer toi-même.'; if (p.clan && o.clan === p.clan) return o.fort ? 'C’est votre propre forteresse !' : o.npc ? 'Ce fort est déjà à ton clan.' : `${o.name} est dans ton clan.`;
+    const p = this.p[id], now = this.now(); if (o.id === id) return 'Tu ne peux pas t’attaquer toi-même.'; if (o.dort) return `${o.name} est parti en voyage : son château n’est plus sur la carte.`; if (p.clan && o.clan === p.clan) return o.fort ? 'C’est votre propre forteresse !' : o.npc ? 'Ce fort est déjà à ton clan.' : `${o.name} est dans ton clan.`;
     if (o.shieldUntil > now) return o.fort ? 'Cette forteresse se relève de son dernier siège.' : o.npc ? 'Ce fort est en ruines. Reviens plus tard.' : `Le fort de ${o.name} est protégé.`; if (this.besieged(o.id)) return 'Ce fort est déjà assiégé.'; return null;
   },
   cleanGroups(id, groups, max) {

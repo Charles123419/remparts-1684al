@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { join, normalize, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, randomInt, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { createGzip } from 'node:zlib';
 import { Game, GameError } from '../shared/engine.js';
@@ -15,7 +15,7 @@ const DIRS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build
   '/vendor/fell/': 'node_modules/@fontsource/im-fell-english-sc/files', '/vendor/alegreya/': 'node_modules/@fontsource/alegreya-sans/files' };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
   '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
-const SESSION_MS = 90 * 24 * 3600 * 1000;
+const SESSION_MS = 365 * 24 * 3600 * 1000;
 const sha = s => createHash('sha256').update(s).digest('hex');
 const nameKey = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -24,8 +24,8 @@ export async function createServer(opts = {}) {
   const accounts = {}, tokens = {}, streams = new Map();
   for (const [k, v] of Object.entries(data)) { if (k.startsWith('a:')) accounts[k.slice(2)] = v; if (k.startsWith('s:')) tokens[k.slice(2)] = v; }
   // Chaque page ouverte reçoit les nouvelles par un « canal » : le direct (SSE), ou la relève quand le réseau bloque le direct.
-  const entre = (id, c) => { if (!streams.has(id)) streams.set(id, new Set()); streams.get(id).add(c); };
-  const quit = (id, c) => { const s = streams.get(id); s?.delete(c); if (s && !s.size) { streams.delete(id); seen.set(id, Date.now()); } };
+  const entre = (id, c) => { const neuf = !game.online(id); if (!streams.has(id)) streams.set(id, new Set()); streams.get(id).add(c); if (neuf) for (const k of streams.keys()) if (k !== id) emit(k, { t: 'carte' }); };
+  const quit = (id, c) => { const s = streams.get(id); s?.delete(c); if (s && !s.size) { streams.delete(id); seen.set(id, Date.now()); setTimeout(() => { if (!game.online(id)) emit(null, { t: 'carte' }); }, 8500).unref(); } };
   const releves = new Map();
   const releve = (id, b, res) => new Promise(ok => {
     let c = releves.get(String(b.f));
@@ -52,25 +52,27 @@ export async function createServer(opts = {}) {
     res.setHeader('Set-Cookie', `sid=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${opts.secure ?? process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
   };
   const who = req => { const m = /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.cookie || ''); if (!m) return null; const h = sha(m[1]), t = tokens[h]; if (!t) return null; if (t.until < Date.now() || !game.p[t.id]) { delete tokens[h]; store.save('s:' + h, null); return null; } return { id: t.id, h }; };
-  const check = (n, p) => {
+  const check = n => {
     if (typeof n !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N} _.'-]{1,17}$/u.test(n.trim())) throw new GameError('Le pseudo doit faire 2 à 18 lettres ou chiffres.');
-    if (typeof p !== 'string' || p.length < 6 || p.length > 100) throw new GameError('Le mot de passe doit faire au moins 6 caractères.');
     return n.trim();
   };
+  // Pas de mot de passe à inventer : le navigateur se souvient du joueur, et un code secret permet de revenir depuis un autre appareil.
+  const SIGNES = 'abcdefghjkmnpqrstuvwxyz23456789', nouveauCode = () => Array.from({ length: 10 }, () => SIGNES[randomInt(SIGNES.length)]).join('');
+  const scelle = async code => { const salt = randomBytes(16).toString('hex'); return { salt, hash: (await kdf(code, salt, 32)).toString('hex') }; };
   const open = {
-    async inscription({ name, pass }, req, res) {
-      const n = check(name, pass), k = nameKey(n); limit('new:' + ip(req), 12, 3600e3);
-      if (accounts[k]) throw new GameError('Ce pseudo est déjà pris.');
+    async inscription({ name }, req, res) {
+      const n = check(name), k = nameKey(n); limit('new:' + ip(req), 60, 3600e3);
+      if (Object.hasOwn(accounts, k)) throw new GameError('Ce pseudo est déjà pris. Choisis-en un autre.');
       accounts[k] = { pending: true };   // réserve le pseudo pendant le calcul
-      try { const salt = randomBytes(16).toString('hex'), hash = (await kdf(pass, salt, 32)).toString('hex'), p = game.addPlayer(n); accounts[k] = { id: p.id, salt, hash }; store.save('a:' + k, accounts[k]); login(res, p.id); return { me: game.viewMe(p.id) }; }
+      try { const code = nouveauCode(), { salt, hash } = await scelle(code), p = game.addPlayer(n); accounts[k] = { id: p.id, salt, hash }; store.save('a:' + k, accounts[k]); login(res, p.id); return { me: game.viewMe(p.id), secret: code, ...(opts.partage && { note: 1 }) }; }
       catch (e) { delete accounts[k]; throw e; }
     },
     async connexion({ name, pass }, req, res) {
-      if (typeof name !== 'string' || typeof pass !== 'string' || pass.length > 100) throw new GameError('Pseudo ou mot de passe incorrect.');
+      if (typeof name !== 'string' || typeof pass !== 'string' || pass.length > 100) throw new GameError('Pseudo ou code incorrect.');
       const k = nameKey(name.trim()); limit('ip:' + ip(req), 30, 60e3); limit('nom:' + k, 8, 60e3);
-      const a = Object.hasOwn(accounts, k) && accounts[k].hash ? accounts[k] : null, h = await kdf(pass, a?.salt || 'x', 32);
-      if (!a || !timingSafeEqual(h, Buffer.from(a.hash, 'hex'))) throw new GameError('Pseudo ou mot de passe incorrect.');
-      login(res, a.id); return { me: game.viewMe(a.id) };
+      const a = Object.hasOwn(accounts, k) && accounts[k].hash ? accounts[k] : null, essai = async t => { const h = await kdf(t, a?.salt || 'x', 32); return !!a && timingSafeEqual(h, Buffer.from(a.hash, 'hex')); };
+      if (!await essai(pass) && !await essai(pass.toLowerCase().replace(/[^a-z0-9]/g, ''))) throw new GameError('Pseudo ou code incorrect.');
+      login(res, a.id); game.voir(a.id); return { me: game.viewMe(a.id) };
     }
   };
   const ip = req => (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
@@ -102,6 +104,8 @@ export async function createServer(opts = {}) {
         if (Object.hasOwn(open, name)) return json(200, await open[name](b, req, res));
         const u = who(req); if (!u) return json(401, { error: 'Connecte-toi.' });
         if (name === 'sortie') { delete tokens[u.h]; store.save('s:' + u.h, null); res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0'); return json(200, { ok: true }); }
+        game.voir(u.id);
+        if (name === 'code') { limit('code:' + u.id, 10, 3600e3); const k = Object.keys(accounts).find(k => accounts[k].id === u.id), code = nouveauCode(); accounts[k] = { id: u.id, ...await scelle(code) }; store.save('a:' + k, accounts[k]); return json(200, { secret: code }); }
         if (name === 'suite') return json(200, await releve(u.id, b, res));
         if (!Object.hasOwn(api, name)) return json(404, { error: 'Action inconnue.' });
         return json(200, api[name](u.id, b));

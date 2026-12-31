@@ -28,12 +28,12 @@ class Solo {
   async init() {
     const { Game, GameError } = await import('../shared/engine.js'), { actions } = await import('../shared/actions.js'), { Bots } = await import('../shared/bots.js'); let data = {}; try { data = JSON.parse(localStorage.getItem('remparts-demo') || '{}'); } catch {}
     this.data = data; let q; const keep = () => { try { localStorage.setItem('remparts-demo', JSON.stringify(data)); } catch {} }; addEventListener('pagehide', keep); const save = (k, v) => { if (v === null) delete data[k]; else data[k] = v; clearTimeout(q); q = setTimeout(keep, 300); };
-    this.g = new Game({ data, save, bots: { every: [6, 11], notice: 2, first: 4 }, emit: (w, m) => { if (w === null || w === this.id) setTimeout(() => this.on?.(m), 0); } }); this.g.online = id => id === this.id; this.live = () => { this.bots = new Bots(this.g, this.id); }; this.A = actions(this.g); this.E = GameError; this.id = Object.values(this.g.p).find(p => !p.npc && !p.bot)?.id; if (this.id) this.live(); setInterval(() => { this.g.tick(); this.bots?.tick(); }, 100);
+    this.g = new Game({ data, save, bots: { every: [6, 11], notice: 2, first: 4 }, emit: (w, m) => { if (w === null || w === this.id) setTimeout(() => this.on?.(m), 0); } }); this.g.online = this.g.present = id => id === this.id; this.live = () => { this.bots = new Bots(this.g, this.id); }; this.A = actions(this.g); this.E = GameError; this.id = Object.values(this.g.p).find(p => !p.npc && !p.bot)?.id; if (this.id) this.live(); setInterval(() => { this.g.tick(); this.bots?.tick(); }, 100);
   }
   async call(name, b = {}) {
     if (!this.g) await this.init(); const g = this.g, id = this.id; g.sweep();
     if (name === 'inscription' || name === 'connexion') { if (!this.id) { this.id = g.addPlayer(String(b.name || '').trim().slice(0, 18) || 'Capitaine').id; this.live(); } return { me: g.viewMe(this.id) }; }
-    if (!id) throw Object.assign(new Error('Choisis un pseudo.'), { status: 401 });
+    if (!id) throw Object.assign(new Error('Choisis un pseudo.'), { status: 401 }); g.voir(id);
     return JSON.parse(JSON.stringify(name === 'sortie' ? {} : this.A[name](id, b)));
   }
   listen(on) { this.on = on; }

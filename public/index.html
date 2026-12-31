@@ -20,7 +20,7 @@
   <button id="h-shield" class="shield"><b></b><span></span></button>
 </header>
 
-<form id="find" hidden role="search"><div><input id="f-in" type="search" placeholder="Chercher un joueur" aria-label="Pseudo du joueur à chercher sur la carte" autocomplete="off" enterkeyhint="search" maxlength="18"><button type="submit">Trouver</button></div><div id="f-list" hidden></div><button type="button" id="f-me">Voir mon château</button></form>
+<form id="find" hidden role="search"><div><input id="f-in" type="search" placeholder="Chercher un joueur" aria-label="Pseudo du joueur à chercher sur la carte" autocomplete="off" enterkeyhint="search" maxlength="18"><button type="submit">Trouver</button></div><div id="f-list" hidden></div><div id="joueurs" hidden></div></form>
 
 <button id="menace" hidden></button>
 <section id="guide" hidden aria-label="Ta mission"></section>
@@ -52,8 +52,8 @@
 <section id="auth" hidden>
   <div class="card0"><h1>Remparts 1684</h1><p id="a-sub">Fais des pompes, lève une armée, prends les châteaux de tes amis.</p>
   <form id="a-form"><label for="a-name">Pseudo</label><input id="a-name" name="username" autocomplete="username" maxlength="18" required>
-  <div id="a-passbox"><label for="a-pass">Mot de passe</label><input id="a-pass" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="100"></div>
-  <p id="a-err" class="err" role="alert"></p><button class="main" id="a-ok">Entrer dans mon château</button><button type="button" class="link" id="a-swap">Première fois ? Créer mon compte</button></form></div>
+  <div id="a-passbox"><label for="a-pass">Code secret</label><input id="a-pass" name="password" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100"></div>
+  <p id="a-err" class="err" role="alert"></p><button class="main" id="a-ok">Jouer</button><button type="button" class="link" id="a-swap">J’ai déjà un château</button></form></div>
 </section>
 
 <div id="toasts" aria-live="polite"></div>
