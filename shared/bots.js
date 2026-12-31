@@ -1,7 +1,7 @@
 // Démo solo seulement : des compagnons et un clan rival joués par l'ordinateur.
 // Ils passent par les mêmes règles que les vrais joueurs. Jamais chargé par le serveur en ligne.
 import { CASTLES, CASTLE_MAX, CLAN, UNITS, TYPES, count, defenders, autoPost } from './rules.js';
-import { MODELES, LAND, PAS, garnir } from './plan.js';
+import { MODELES, TAILLE, PAS, garnir } from './plan.js';
 
 const S = 1000, MIN = 60 * S;
 const AMIS = [['Jeanne', 'croix', 'azur', 'argent', 'lys', 'or'], ['Martin', 'parti', 'sinople', 'or', 'ours', 'sable'], ['Aliénor', 'chevron', 'pourpre', 'argent', 'soleil', 'or'], ['Colin', 'bande', 'gueules', 'or', 'lion', 'argent']];
@@ -29,7 +29,7 @@ export class Bots {
   /** Garnison et armée d'un compagnon, à la taille de son château. */
   arm(p) {
     const g = this.g, me = g.p[this.me]; if (g.attackOf(p.id) || g.rallyOf(p.id)) return; const goal = Math.min(CASTLE_MAX, me.castle + (p.bot === 'ami' ? 0 : [1, 0, 0, -1][this.all('rival').indexOf(p)] ?? 0)); if (p.castle < goal && !g.besieged(p.id)) p.castle = Math.max(1, goal);
-    if (p.bati !== p.castle) { p.bati = p.castle; const k = (this.all(p.bot).indexOf(p) + 4) % 4, n = LAND[p.castle] / PAS; p.plan = MODELES[['carre', 'octogone', 'avantcour', n > 7 ? 'double' : 'carre'][k]].f(n, 'p'); p.plan.fosse = Math.min(3, p.castle - 1); garnir(p.plan, p.castle, ['boulangerie', 'maison', 'puits', 'maison', 'nichoir'], k + 3); }
+    if (p.bati !== p.castle) { p.bati = p.castle; const k = (this.all(p.bot).indexOf(p) + 4) % 4, n = TAILLE[p.castle] / PAS; p.plan = MODELES[['carre', 'octogone', 'avantcour', n > 7 ? 'double' : 'carre'][k]].f(n, 'p'); p.plan.fosse = Math.min(3, p.castle - 1); garnir(p.plan, p.castle, ['boulangerie', 'maison', 'puits', 'maison', 'nichoir'], k + 3); }
     const cap = Math.floor(CASTLES[p.castle].cap * .8), home = { rempart: {}, porte: {}, donjon: {} }, away = g.awayTroops(p.id); p.army = {};
     for (const t of TYPES) { const n = Math.round((PARTS[t] || 0) * cap); if (!n || (UNITS[t].castle || 1) > p.castle) continue; const h = Math.floor(n * .4); p.army[t] = n + (away[t] || 0); if (h) home[autoPost(t)][t] = h; }
     p.defense = home; for (const t of TYPES) p.train[t] = Math.max(p.train[t], Math.min(5, p.castle)); g.put(p);

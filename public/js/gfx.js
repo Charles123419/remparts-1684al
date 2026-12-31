@@ -27,12 +27,20 @@ export function loadDecor(on = () => {}) {
 }
 export const art = k => ART[k];
 const SCALE = { pierre: 4, moellon: 4, ardoise: 4, tuile: 4, bois: 1.7, crepi: 3, terre: 6, pave: 4 }, FILE = { pierre: 'taille' };
-/** Salissures au pied des murs et grandes variations, pour que la même image ne se répète pas. */
+/** Le temps qui passe : traînées de pluie, mousse au pied et sur les rebords, lichen, pierres plus chaudes ou plus froides.
+ *  force = [contraste des taches, hauteur de la salissure, quantité de mousse, quantité de traînées] */
 const patine = (m, force) => { m.onBeforeCompile = s => {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 pWp=vec4(transformed,1.);\n#ifdef USE_INSTANCING\npWp=instanceMatrix*pWp;\n#endif\nvWp=(modelMatrix*pWp).xyz;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <map_fragment>', `#include <map_fragment>
-    float gros=dot(texture2D(map,vMapUv*.137+.31).rgb,vec3(.333));float fin=dot(texture2D(map,vMapUv*.041+.7).rgb,vec3(.333));float tache=clamp((gros*.6+fin*.4)*${force[0]},.55,1.45);diffuseColor.rgb*=mix(1.,tache,.75);
-    float pied=smoothstep(-.2,${force[1]},vWp.y+(tache-1.)*2.4);diffuseColor.rgb*=mix(vec3(.50,.53,.42),vec3(1.),pied);`); }; m.customProgramCacheKey = () => 'patine' + force; return m; };
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;
+    float hs(vec2 p){p=fract(p*vec2(.1234,.4562));p+=dot(p,p+45.32);return fract(p.x*p.y*95.43);}
+    float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y);}`).replace('#include <map_fragment>', `#include <map_fragment>
+    float gros=dot(texture2D(map,vMapUv*.137+.31).rgb,vec3(.333));float fin=dot(texture2D(map,vMapUv*.041+.7).rgb,vec3(.333));float tache=clamp((gros*.6+fin*.4)*${force[0]},.55,1.45);diffuseColor.rgb*=mix(1.,tache,.6);
+    vec3 nw=normalize(cross(dFdx(vWp),dFdy(vWp)));vec2 tg=normalize(vec2(-nw.z,nw.x)+1e-4);vec2 q=vec2(dot(vWp.xz,tg),vWp.y);float haut=smoothstep(.55,.9,abs(nw.y));if(haut>.5)q=vWp.xz;
+    float g1=vn(q*vec2(.33,.4)),g2=vn(q*vec2(1.1,1.3)+7.),g3=vn(q*5.3+3.);diffuseColor.rgb*=mix(vec3(.86,.89,.94),vec3(1.1,1.04,.93),g1*.7+g2*.3);
+    float coule=smoothstep(.50,.86,vn(vec2(q.x*2.6,q.y*.17))*.75+g3*.25)*(1.-haut);diffuseColor.rgb*=1.-coule*${force[3]};
+    float pied=smoothstep(-.2,${force[1]},vWp.y+(g2-.5)*1.6+(tache-1.)*1.6);diffuseColor.rgb*=mix(vec3(.52,.53,.44),vec3(1.),pied);
+    float ms=smoothstep(.46,.72,g2*.55+g3*.45+(1.-pied)*.16+haut*.12)*max((1.-pied)*.95,haut*.62)*${force[2]};diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.115,.150,.052)*(.6+g3*.9),ms);
+    float li=smoothstep(.74,.82,vn(q*3.1+19.))*smoothstep(.45,.6,g1)*(.4+g3)*${force[4] || '.30'};diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.50,.36),li);`); }; m.customProgramCacheKey = () => 'patine' + force; return m; };
 export const mats = {};
 export function mat(k) {
   return mats[k] ??= (() => {
@@ -41,7 +49,7 @@ export function mat(k) {
     if (k === 'uni') return new THREE.MeshStandardMaterial(o); if (k === 'plat') return new THREE.MeshStandardMaterial({ ...o, side: THREE.DoubleSide });
     if (k === 'lueur') return new THREE.MeshBasicMaterial({ vertexColors: true });
     const f = FILE[k] || k, t = { map: ART[f + '_c'], normalMap: ART[f + '_n'] }; if (ART[f + '_o'] && !MOBILE) Object.assign(t, { roughnessMap: ART[f + '_o'], aoMap: ART[f + '_o'], roughness: 1 });
-    const m = new THREE.MeshStandardMaterial({ ...o, ...t }); if (k === 'pierre' || k === 'moellon') { m.normalScale.setScalar(1.25); return patine(m, k === 'pierre' ? ['2.35', '2.2'] : ['3.4', '1.8']); } if (k === 'crepi') return patine(m, ['2.1', '1.1']); return m;
+    const m = new THREE.MeshStandardMaterial({ ...o, ...t }); if (k === 'pierre' || k === 'moellon') { m.normalScale.setScalar(1.25); return patine(m, k === 'pierre' ? ['2.35', '2.2', '1.', '.34'] : ['3.4', '1.9', '1.', '.32']); } if (k === 'crepi') return patine(m, ['2.1', '1.1', '.35', '.22']); if (k === 'tuile' || k === 'ardoise') return patine(m, [k === 'tuile' ? '3.2' : '3.6', '.1', '.55', '.26', '.05']); if (k === 'bois') { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat lb=dot(diffuseColor.rgb,vec3(.35,.45,.2));diffuseColor.rgb=mix(diffuseColor.rgb,lb*vec3(1.10,1.,.86),.60)*1.75;'); }; m.customProgramCacheKey = () => 'boisgris'; } return m;
   })();
 }
 
@@ -67,7 +75,7 @@ export class Kit {
   }
   /** Profil tourné autour d'un axe vertical : pts = [[rayon, hauteur], …] de bas en haut. */
   lathe(pts, x, y, z, k, color, seg = 24, flat = false, ry = 0) {
-    const e = SCALE[k] || 4, L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); const R = Math.max(...pts.map(p => p[0])), rep = Math.max(1, Math.round(6.283 * R / e)), P = [], N = [], U = [];
+    const e = SCALE[k] || 4, L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); let R = 0; for (let i = 1; i < pts.length; i++) R += (pts[i][0] + pts[i - 1][0]) / 2 * (L[i] - L[i - 1]); R /= L[L.length - 1] || 1; const rep = Math.max(1, Math.round(6.283 * R / e)), P = [], N = [], U = [];
     const pt = (i, j) => { const a = j / seg * 6.28318; return [Math.sin(a) * pts[i][0], pts[i][1], Math.cos(a) * pts[i][0]]; }, A = new THREE.Vector3(), B = new THREE.Vector3();
     for (let i = 0; i < pts.length - 1; i++) { const dr = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1], l = Math.hypot(dr, dy) || 1, nr = dy / l, ny = -dr / l; for (let j = 0; j < seg; j++) for (const [a, b] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) { P.push(...pt(i + a, j + b)); const t = (flat ? j + .5 : j + b) / seg * 6.28318; N.push(Math.sin(t) * nr, ny, Math.cos(t) * nr); U.push((j + b) / seg * rep, L[i + a] / e); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); return this.add(g, M(x, y, z, 0, ry), k, color, [1, 1]);
@@ -178,7 +186,7 @@ export class Rig {
     this.P = new Map(); this.ac = new AbortController(); const on = (t, f, e = el) => e.addEventListener(t, f, { signal: this.ac.signal, passive: false });
     this.g = { x: this.x, z: this.z, dist: this.dist, yaw: this.yaw, pitch: this.pitch };
     on('contextmenu', e => e.preventDefault());
-    on('pointerdown', e => { try { el.setPointerCapture(e.pointerId); } catch {} this.P.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.spin = 0; if (this.P.size === 1) { this.moved = 0; this.sx = e.clientX; this.sy = e.clientY; this.btn = e.button; } else this.moved = 99; if (this.dess) { this.dess = false; this.trait?.annule(); } else if (this.trait && this.P.size === 1 && e.button === 0 && !e.altKey) { this.dess = true; this.trait.down(e.clientX, e.clientY); } });
+    on('pointerdown', e => { try { el.setPointerCapture(e.pointerId); } catch {} this.P.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.spin = 0; if (this.P.size === 1) { this.moved = 0; this.sx = e.clientX; this.sy = e.clientY; this.btn = e.button; } else this.moved = 99; if (this.dess) { this.dess = false; this.trait?.annule(); } else if (this.trait && this.P.size === 1 && e.button === 0 && !e.altKey && (this.trait.prend?.(e.clientX, e.clientY) ?? true)) { this.dess = true; this.trait.down(e.clientX, e.clientY); } });
     on('pointermove', e => {
       const p = this.P.get(e.pointerId); if (!p) return; if (this.dess) { p.x = e.clientX; p.y = e.clientY; return this.trait?.move(e.clientX, e.clientY); } const dx = e.clientX - p.x, dy = e.clientY - p.y, g = this.g;
       if (this.P.size === 2) { const o = [...this.P.entries()].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); g.dist *= a / Math.max(b, 1); let r = Math.atan2(e.clientY - o.y, e.clientX - o.x) - Math.atan2(p.y - o.y, p.x - o.x); if (r > 3) r -= 6.283; if (r < -3) r += 6.283; g.yaw += r; this.pan(dx / 2, dy / 2); }

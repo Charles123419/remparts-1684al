@@ -2,7 +2,7 @@
 // Le joueur le fait tourner sur son écran, puis le serveur rejoue les ordres pour vérifier.
 // Donc ici : pas de Math.random, pas de sin/cos (ils varient d'un navigateur à l'autre).
 import { TYPES, CASTLES, SIDES, MAX_GROUPS, AURA, FIRE_S, statsOf, lvlMul } from './rules.js';
-import { Terrain, batiments, KEEP, LAND, FOSSES, TOURS } from './plan.js';
+import { Terrain, batiments, KEEP, TAILLE, FOSSES, TOURS } from './plan.js';
 
 export const TICK = 0.1;
 export const MAX_TICKS = 3600;           // 6 minutes
@@ -30,11 +30,11 @@ const ORDER_A = ['soldat', 'garde', 'sapeur', 'tambour', 'cavalier', 'dragon', '
 export class Sim {
   constructor(setup) {
     this.setup = setup; this.rand = rng(setup.seed);
-    this.c = CASTLES[setup.castle]; const S = this.S = setup.plan ? LAND[setup.castle] : this.c.s;
+    this.c = CASTLES[setup.castle]; const S = this.S = setup.plan ? TAILLE[setup.castle] : this.c.s, neuf = setup.v !== 3;   // v3 : batailles commencées avant les grands domaines
     this.keep = { x: 0, z: setup.plan ? KEEP.z : -S * .38, r: this.c.keep || 2.6 + setup.castle * .5 }; this.G = null;
     this.flag = { x: 0, z: this.keep.z + this.keep.r + 2.6 };
     this.tick = 0; this.units = []; this.shots = []; this.events = []; this.fires = []; this.open = []; this.capture = 0; this.over = null;
-    this.buildCastle(); this.placeDefenders(); this.placeAttackers();
+    this.buildCastle(); if (this.G && neuf) this.S = Math.max(12, Math.ceil(this.G.H)); this.loin = neuf ? Math.min(66, this.S + 28) : this.S + 28; this.placeDefenders(); this.placeAttackers();
     this.hadDef = this.units.some(u => u.side === 'D');
   }
 
@@ -106,10 +106,10 @@ export class Sim {
     groups.slice(0, big ? 36 : MAX_GROUPS).forEach((g, gi) => {
       const side = SIDES[g.side] ? g.side : 'sud', [nx, nz] = SIDE_N[side];
       const list = []; for (const t of ORDER_A) for (let n = 0; n < (g.n[t] || 0); n++) list.push(t);
-      const off = used[side] || 0, cols = big ? 26 : list.length > 40 ? 16 : 12, w = { own: g.own || 0, train: g.train || trainA, arms: g.arms || armsA, boost: g.boost || boostA }; used[side] = off + Math.ceil(list.length / cols) * 2.2 + (big ? .6 : 2);
+      const off = used[side] || 0, cols = big ? 26 : this.loin > 60 && this.G ? 22 : list.length > 40 ? 16 : 12, w = { own: g.own || 0, train: g.train || trainA, arms: g.arms || armsA, boost: g.boost || boostA }; used[side] = off + Math.ceil(list.length / cols) * 2.2 + (big ? .6 : 2);
       list.forEach((t, k) => {
         const inRow = Math.min(cols, list.length - Math.floor(k / cols) * cols);
-        const a = (k % cols - (inRow - 1) / 2) * 2, d = this.S + 28 + off + Math.floor(k / cols) * 2.2;
+        const a = (k % cols - (inRow - 1) / 2) * 2, d = this.loin + off + Math.floor(k / cols) * 2.2;
         this.spawn('A', t, w, nx * d + nz * a, nz * d - nx * a, { group: gi, hx: -nx, hz: -nz });
       });
     });
@@ -155,7 +155,7 @@ export class Sim {
   chemin(u, tx, tz, b) {
     const G = this.G, lourd = !!(u.d.mount || u.d.big); if (u.wt > this.tick && (u.kx - tx) * (u.kx - tx) + (u.kz - tz) * (u.kz - tz) < .6 && dist(u.x, u.z, u.wx, u.wz) > .7) return [u.wx, u.wz];
     u.kx = tx; u.kz = tz; let w = null; if (!b && G.droit(u.x, u.z, tx, tz)) { u.wt = this.tick; return [tx, tz]; }
-    const S = G.S + 13, loin = !b && (tx > S || tx < -S || tz > S || tz < -S), gx = loin ? Math.round(tx / 8) * 8 : tx, gz = loin ? Math.round(tz / 8) * 8 : tz;   // loin des murs, un groupe partage la même carte
+    const S = Math.max(G.S + 13, G.H + 1), loin = !b && (tx > S || tx < -S || tz > S || tz < -S), gx = loin ? Math.round(tx / 8) * 8 : tx, gz = loin ? Math.round(tz / 8) * 8 : tz;   // loin des murs, un groupe partage la même carte
     const id = b ? 'b' + b.id : tx === this.flag.x && tz === this.flag.z ? 'D' : (loin ? 'l' : 'c') + G.at(gx, gz), D = id === 'D' ? G.versDrapeau(false, lourd, tx, tz) : G.champ(id, () => b ? G.autour(b.x, b.z, b.kind === 'tour' ? 4.4 : 2.7, false) : loin ? G.autour(gx, gz, 6, false) : G.autour(tx, tz, 2.4), lourd, false);
     w = G.suite(D, u.x, u.z); if (!w && G.dansFosse(u.x, u.z)) w = G.suite(G.versDrapeau(true, false, this.flag.x, this.flag.z), u.x, u.z);
     if (!w) return null; if (loin && D[w[2]] === 0) { u.wt = this.tick; return [tx, tz]; } if (D[w[2]] === 0 && !b) { u.wt = this.tick; return dist(u.x, u.z, w[0], w[1]) < .8 || G.vue(u.x, u.z, tx, tz) ? [tx, tz] : w; } u.wx = w[0]; u.wz = w[1]; u.wt = this.tick + 6; return w;

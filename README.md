@@ -41,22 +41,26 @@ Sans `DATABASE_URL`, les comptes disparaissent à chaque redémarrage du site.
 | Cavalier 15, dragon 18, garde du Roi 20, canon 25, mortier 35 | cavalerie, élite, artillerie |
 | Armes : de 15 à 50 | achetées une fois pour tous les soldats d'un type |
 | Château : 30, 50, 80, 120 ou 160 places | selon le niveau |
-| Château : 25, 50, 90, 150 | niveaux 2 à 5 : un terrain plus grand, et 60 % du prix rendus en matériaux |
+| Château : 25, 50, 90, 150 | niveaux 2 à 5 : un domaine plus grand, plus de tours, et 60 % du prix rendus en matériaux |
 | Victoire | tu pilles 25 % des pompes non dépensées du vaincu (40 au maximum) |
 | Défaite | ton château reste debout et il est protégé 20 minutes |
 
 ### Construire son château
 
-Dans **Château > Construire**, tu dessines tout toi-même, au doigt ou à la souris.
+Dans **Château > Construire et agrandir**, tout se fait au doigt ou à la souris, dans la vue 3D.
+
+- **Pousser un mur** : touche-le, attrape la flèche jaune et tire. Le château s'agrandit et les murs voisins suivent.
+- **Agrandir** : « Tout élargir » gagne 3 mètres de chaque côté. Barbacane, basse-cour, bastion, faubourg, ferme et verger s'accrochent dehors, là où tu touches un « + ». La grande enceinte entoure tout.
+- **Dessiner** : murs, tours, portes et décors se posent aussi un par un, dans la cour ou dehors, jusqu'à la corde qui marque ton domaine (66 mètres de large au niveau 1, 90 au niveau 5).
 
 | | |
 |---|---|
 | Mur en bois | 1 pompe pour 6 mètres, vite cassé |
 | Mur en pierre | 1 pompe pour 3 mètres, deux fois plus solide |
 | Tourelle de garde, tour en pierre | 5 et 10 pompes ; elles tirent sur les ennemis |
-| Porte en bois, grande porte | 3 et 10 pompes, 3 portes au maximum |
+| Porte en bois, grande porte | 3 et 10 pompes, 6 portes au maximum |
 | Fossé | 10, 25 ou 45 pompes ; plus il est profond, plus les attaquants sont lents. Rempli d'eau, il arrête chevaux et canons (sauf sur les ponts) |
-| Décors | de 1 à 12 pompes : maison d'oiseaux, moulin, chien, poules, forge… Touche-les, ils réagissent tous |
+| Décors | de 1 à 12 pompes : maison d'oiseaux, moulin, chien, forge, champ de blé, moutons, taverne… Touche-les, ils réagissent tous |
 | Démolir | rend des matériaux, qui servent à reconstruire (jamais des pompes) |
 | Boulangerie | nourrit 10 soldats au début ; l'agrandir coûte des pompes (8 agrandissements, jusqu'à 250 soldats) |
 

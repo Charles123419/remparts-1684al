@@ -8,7 +8,7 @@ import { api, DEMO } from './api.js';
 import { sfx, wake, isMute, setMute } from './audio.js';
 import { clanPage } from './clan.js';
 import { construire } from './build.js';
-import { MODELES, LAND, PAS, garnir } from '../shared/plan.js';
+import { MODELES, TAILLE, PAS, garnir } from '../shared/plan.js';
 import { RANGS } from '../shared/seigneurs.js';
 import { UNITS, TYPES, CASTLES, POSTS, POST_KEYS, SIDES, TRAIN_COST, TRAIN_NAMES, PROTECT_REPS, ARMS, armOf, statsOf, TINTS, PATTERNS, CHARGES, COLORS, CLAN, CASTLE_MAX, FOURS, FOUR_MAX, defaultFlag, count, defenders } from '../shared/rules.js';
 
@@ -86,11 +86,11 @@ const casTabs = k => segs([['chateau', 'Mon château'], ['journal', 'Journal et 
 function castlePanel() {
   view = 'chateau'; const c = CASTLES[me.castle], n = me.castle < CASTLE_MAX && CASTLES[me.castle + 1], d = count(defenders(me.defense));
   open(true, el('h2', {}, c.name), casTabs('chateau'), el('div', { class: 'facts' }, fact(`${count(me.army)}/${me.cap}`, 'soldats nourris'), fact(d + me.guests.reduce((n, g) => n + count(g.n), 0), 'en défense'), fact(me.glory, 'gloire')), me.menace && el('div', { class: 'box hot' }, el('b', {}, `${me.menace.name} marche sur ton château !`), el('small', {}, `${me.menace.n} soldat${s(me.menace.n)}, adversaire ${RANGS[me.menace.rang].name.toLowerCase()}. Mets tes soldats en défense, ou lève ton bouclier : ${PROTECT_REPS} pompes et il fait demi-tour.`), el('div', { class: 'row' }, el('button', { class: 'sm', onclick: () => go('armee', 'defense') }, 'Préparer ma défense'))),
-    el('button', { class: 'main', onclick: batir }, 'Construire'), el('p', { class: 'note' }, `Murs, tourelles, grande porte, fossé et décors : tu dessines tout toi-même.${me.stock ? ` Tu as ${me.stock} de matériaux en réserve.` : ''}`),
+    el('button', { class: 'main', onclick: batir }, 'Construire et agrandir'), el('p', { class: 'note' }, `Pousse tes murs, ajoute une cour, une barbacane, une ferme ou tout un village dehors.${me.stock ? ` Tu as ${me.stock} de matériaux en réserve.` : ''}`),
     el('div', { class: 'box', id: 'four' }, el('b', {}, `Boulangerie, niveau ${me.four} sur ${FOUR_MAX}`), el('small', {}, `Elle nourrit ${me.pain} soldats. Ton château peut en loger ${me.logis}.`), me.four < FOUR_MAX ? el('button', { class: 'sm', disabled: me.pts < FOURS[me.four + 1].cost, onclick: async () => { if (await act('four', {}, `Du pain pour ${FOURS[me.four + 1].pain} soldats !`)) { sfx.piece(); castlePanel(); } } }, `Agrandir le four : ${FOURS[me.four + 1].cost} pompes (${FOURS[me.four + 1].pain} soldats)`) : el('small', {}, 'C’est la plus grande boulangerie du royaume.')),
     me.guests.length > 0 && el('div', { class: 'box' }, el('b', {}, 'Renforts de tes amis'), ...me.guests.map(g => el('small', {}, `${g.name} : ${TYPES.filter(t => g.n[t]).map(t => low(t, g.n[t])).join(', ')}`))),
-    n ? el('div', { class: 'box' }, el('b', {}, `Prochain niveau : ${n.name}`), el('small', {}, `Un terrain plus grand pour tes murs, ${n.cap} places au lieu de ${c.cap}, des murs plus solides et des matériaux offerts pour construire.`)) : el('p', { class: 'note' }, 'Ton château est au niveau maximum. Même Vauban est jaloux.'),
-    n && el('button', { class: 'main', disabled: me.pts < n.cost, onclick: async () => { if (await act('agrandir', {}, `Ton château devient : ${n.name}.`)) castlePanel(); } }, me.pts < n.cost ? `Agrandir : ${n.cost} pompes (encore ${n.cost - me.pts})` : `Agrandir pour ${n.cost} pompes`),
+    n ? el('div', { class: 'box' }, el('b', {}, `Prochain niveau : ${n.name}`), el('small', {}, `Un domaine plus grand, ${n.cap} places au lieu de ${c.cap}, plus de tours, des murs plus solides et plus beaux, et des matériaux offerts.`)) : el('p', { class: 'note' }, 'Ton château est au niveau maximum. Même Vauban est jaloux.'),
+    n && el('button', { class: 'main', disabled: me.pts < n.cost, onclick: async () => { if (await act('agrandir', {}, `Ton château devient : ${n.name}.`)) castlePanel(); } }, me.pts < n.cost ? `Passer au niveau ${me.castle + 1} : ${n.cost} pompes (encore ${n.cost - me.pts})` : `Passer au niveau ${me.castle + 1} pour ${n.cost} pompes`),
     el('button', { class: 'sm flagbtn', onclick: () => flagPanel() }, flagCanvas(me.flag, 60, 45), 'Changer mon drapeau'),
     el('div', { class: 'row' }, el('button', { class: 'sm', onclick: e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; } }, isMute() ? 'Remettre le son' : 'Couper le son'), el('button', { class: 'sm', onclick: credits }, 'Crédits'), !DEMO && el('button', { class: 'sm', onclick: async () => { await act('sortie', {}); api.stop(); login(); } }, 'Se déconnecter')));
 }
@@ -272,7 +272,7 @@ const clan = clanPage({ el, act, open, segs, step, fact, clock, now, toast, flag
 
 // ---------- Entrée ----------
 let fresh = DEMO;
-const SHOW = { name: '', color: '#1f479b', flag: { p: 'semis', a: 'azur', b: 'or', c: 'rien', t: 'or' }, arms: {}, castle: 3, plan: (() => { const P = MODELES.octogone.f(LAND[3] / PAS, 'p'); P.fosse = 3; return garnir(P, 3, ['boulangerie', 'moulin', 'chapelle', 'maison', 'maison', 'forge', 'mare', 'fontaine', 'poulailler', 'pommier', 'nichoir', 'potager', 'niche', 'nichoir', 'charrette', 'feu', 'rosier'], 4); })(), army: { soldat: 34, mousquetaire: 34, garde: 6, cavalier: 7, dragon: 4, canon: 2, tambour: 2 }, train: {}, defense: { rempart: { mousquetaire: 16 }, porte: { soldat: 8, garde: 2 }, donjon: { tambour: 1 } } };
+const SHOW = { name: '', color: '#1f479b', flag: { p: 'semis', a: 'azur', b: 'or', c: 'rien', t: 'or' }, arms: {}, castle: 3, plan: (() => { const P = MODELES.octogone.f(TAILLE[3] / PAS, 'p'); P.fosse = 3; return garnir(P, 3, ['boulangerie', 'moulin', 'chapelle', 'maison', 'maison', 'forge', 'mare', 'fontaine', 'poulailler', 'pommier', 'nichoir', 'potager', 'niche', 'nichoir', 'charrette', 'feu', 'rosier'], 4); })(), army: { soldat: 34, mousquetaire: 34, garde: 6, cavalier: 7, dragon: 4, canon: 2, tambour: 2 }, train: {}, defense: { rempart: { mousquetaire: 16 }, porte: { soldat: 8, garde: 2 }, donjon: { tambour: 1 } } };
 function login() {
   chantier?.stop(); me = null; $('menace').hidden = $('hud').hidden = $('nav').hidden = sheet.hidden = $('find').hidden = true; $('auth').hidden = false; if (!(stage instanceof HomeScene) || stage.me !== SHOW) setStage(new HomeScene(R, SHOW, { show: true })); form();
 }

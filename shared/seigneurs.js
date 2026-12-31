@@ -2,7 +2,7 @@
 // Certains sont très faibles, d'autres terribles. De temps en temps, l'un d'eux marche sur le château d'un joueur.
 // Pour jouer sans eux : BOTS=0 (voir README).
 import { TYPES, UNITS, CASTLES, count, defenders, freeArms, autoPost } from './rules.js';
-import { MODELES, LAND, PAS, garnir, cabane } from './plan.js';
+import { MODELES, TAILLE, PAS, garnir, cabane } from './plan.js';
 
 const MIN = 60e3;
 export const RANGS = { nul: { name: 'Facile', desc: 'Il tient à peine son épée.' }, moyen: { name: 'Moyen', desc: 'Un vrai adversaire.' }, fort: { name: 'Redoutable', desc: 'Viens avec une grande armée.' } };
@@ -16,7 +16,7 @@ const PARTS = { nul: { soldat: .7, mousquetaire: .3 }, moyen: { soldat: .42, mou
 export const estSeigneur = i => i > 1 && (i % 3 === 2 || (i > 18 && i % 3 === 0 && h(i, 1) < .5));
 /** Fiche d'un seigneur : toujours la même pour un même emplacement. */
 function fiche(i) {
-  const q = h(i, 2), rang = i === 2 ? 'nul' : i === 5 ? 'moyen' : i === 8 ? 'fort' : q < .38 ? 'nul' : q < .75 ? 'moyen' : 'fort', a = h(i, 3), b = h(i, 4), castle = rang === 'nul' ? 1 : rang === 'moyen' ? 2 + (a > .55) : a > .6 ? 5 : 4, n = LAND[castle] / PAS; let P;
+  const q = h(i, 2), rang = i === 2 ? 'nul' : i === 5 ? 'moyen' : i === 8 ? 'fort' : q < .38 ? 'nul' : q < .75 ? 'moyen' : 'fort', a = h(i, 3), b = h(i, 4), castle = rang === 'nul' ? 1 : rang === 'moyen' ? 2 + (a > .55) : a > .6 ? 5 : 4, n = TAILLE[castle] / PAS; let P;
   if (rang === 'nul') { P = b < .5 ? cabane() : MODELES.octogone.f(5, 'b'); P.tours = P.tours.slice(0, b < .35 ? 0 : 1).map(t => [t[0], t[1], 'b']); if (b < .3) { const w = P.murs.pop(); if (w[3] > 2) P.murs.push([w[0], w[1], w[2], 2, 'b']); } }   // il a oublié un bout de mur
   else if (rang === 'moyen') { P = MODELES[b < .4 ? 'carre' : b < .75 ? 'octogone' : 'avantcour'].f(n, a < .3 ? 'b' : 'p'); P.fosse = b > .5 ? 1 : 0; }
   else { P = MODELES[castle === 5 || b < .5 ? 'double' : b < .8 ? 'avantcour' : 'octogone'].f(n, 'p'); P.fosse = b > .6 ? 3 : 2; }
@@ -30,7 +30,7 @@ export const seigneurs = {
     for (let i = 0; i < max; i++) if (estSeigneur(i)) {
       const F = fiche(i), k = n[F.rang]++, L = NOMS[F.rang]; if (used.has(i)) continue;
       const T = ['gueules', 'azur', 'sinople', 'pourpre', 'tenne', 'ciel', 'sanguine'], C = { nul: ['coeur', 'etoile', 'rien', 'chene'], moyen: ['lion', 'cheval', 'chateau', 'epees'], fort: ['crane', 'dragon', 'aigle', 'loup'] }[F.rang], a = F.rang === 'fort' ? 'sable' : T[Math.floor(h(i, 5) * 7)];
-      const p = { id: 'bot' + i, bot: 'seigneur', rang: F.rang, name: L[k % L.length] + (k >= L.length ? ' ' + 'I'.repeat(Math.floor(k / L.length) + 1) : ''), slot: i, ...this.slotPos(i), v: 3, castle: F.castle, plan: F.plan, stock: 0, four: 9, color: { nul: '#8f8a80', moyen: ['#1d6f7c', '#55602a', '#7e2146', '#b8531f'][i % 4], fort: '#2a2826' }[F.rang],
+      const p = { id: 'bot' + i, bot: 'seigneur', rang: F.rang, name: L[k % L.length] + (k >= L.length ? ' ' + 'I'.repeat(Math.floor(k / L.length) + 1) : ''), slot: i, ...this.slotPos(i), v: 4, castle: F.castle, plan: F.plan, stock: 0, four: 9, color: { nul: '#8f8a80', moyen: ['#1d6f7c', '#55602a', '#7e2146', '#b8531f'][i % 4], fort: '#2a2826' }[F.rang],
         flag: { p: ['plein', 'croix', 'parti', 'chevron', 'fasce', 'bordure', 'losanges'][Math.floor(h(i, 6) * 7)], a, b: F.rang === 'fort' ? ['gueules', 'sanguine', 'pourpre'][i % 3] : 'argent', c: C[Math.floor(h(i, 7) * 4)], t: F.rang === 'fort' ? 'argent' : 'or' }, glory: { nul: 2, moyen: 18, fort: 60 }[F.rang] + Math.floor(h(i, 8) * 20), pts: 0, total: 0, best: 0, owned: [], friends: [], log: [], block: { start: 0, n: 0 }, shieldUntil: 0, created: this.now() };
       p.total = p.glory * 6; this.lever(p); this.p[p.id] = p; this.put(p);
     }

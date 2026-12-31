@@ -10,13 +10,13 @@ const MIN = 60e3, world = (o = {}) => { let t = 1e12, k = 7; const seen = [], g 
 const copie = o => JSON.parse(JSON.stringify(o)), def = { rempart: { mousquetaire: 8 }, porte: { soldat: 8 }, donjon: { cavalier: 2 } };
 
 test('tous les plans tout faits sont valables et le prix ne change pas après vérification', () => {
-  for (let c = 1; c < 6; c++) for (const k in P.MODELES) { if ((P.MODELES[k].min || 0) > P.LAND[c] / P.PAS) continue; const p = P.garnir(P.MODELES[k].f(P.LAND[c] / P.PAS, 'p'), c, ['boulangerie', 'maison', 'nichoir'], 3), v = P.verifier(copie(p), c); assert.equal(v.err, undefined, k + c); assert.equal(v.ouvert, false); assert.equal(P.prix(v.plan), P.prix(p)); assert.deepEqual(P.verifier(v.plan, c).plan, v.plan); }
+  for (let c = 1; c < 6; c++) for (const k in P.MODELES) { if ((P.MODELES[k].min || 0) > P.TAILLE[c] / P.PAS) continue; const p = P.garnir(P.MODELES[k].f(P.TAILLE[c] / P.PAS, 'p'), c, ['boulangerie', 'maison', 'nichoir'], 3), v = P.verifier(copie(p), c); assert.equal(v.err, undefined, k + c); assert.equal(v.ouvert, false); assert.equal(P.prix(v.plan), P.prix(p)); assert.deepEqual(P.verifier(v.plan, c).plan, v.plan); }
   for (const p of [P.depart(), P.ancien(1), P.ancien(5)]) assert.ok(P.verifier(p, p === P.ancien(5) ? 5 : 5).plan);
 });
 test('les plans impossibles sont refusés', () => {
   const ok = P.depart(), no = (f, re) => { const p = copie(ok); f(p); const v = P.verifier(p, 1); assert.ok(v.err, String(re)); assert.match(v.err, re); };
   for (const bad of [null, {}, [], 'x', { ...ok, murs: 'x' }, { ...ok, fosse: 9 }, { ...ok, murs: [[0, 0, 7, 1, 'b']] }, { ...ok, murs: [[-4, 4, 0, 1e9, 'b']] }, { ...ok, murs: [[-4, 4, 0, 3, 'constructor']] }, { ...ok, deco: [['toString', 0, 0, 0]] }, { ...ok, tours: [[1.5, 2, 'b']] }]) assert.ok(P.verifier(bad, 1).err);
-  no(p => p.portes = [], /porte/); no(p => p.murs.push([-9, 0, 0, 1, 'b']), /terrain/); no(p => p.murs.push([-1, -2, 0, 2, 'b']), /donjon/); no(p => p.deco = p.deco.slice(1), /boulangerie/); no(p => p.portes = [[1, 2, 0, 'b']], /mur droit/); no(p => p.tours.push([-3, 4, 'p']), /tour/); no(p => p.deco.push(['maison', 5, 4, 0]), /déjà|mur/);
+  no(p => p.portes = [], /porte/); no(p => p.murs.push([-15, 0, 0, 1, 'b']), /domaine/); no(p => p.murs.push([-1, -2, 0, 2, 'b']), /donjon/); no(p => p.deco = p.deco.slice(1), /boulangerie/); no(p => p.portes = [[1, 2, 0, 'b']], /mur droit/); no(p => p.tours.push([-3, 4, 'p']), /tour/); no(p => p.deco.push(['maison', 5, 4, 0]), /déjà|mur/);
   no(p => { p.deco = [['boulangerie', -5, 1, 1]]; p.murs.push([-4, 2, 0, 8, 'b']); }, /porte au drapeau/);
 });
 test('un mur plus long coûte plus cher, la pierre plus que le bois, et démonter rend des matériaux', () => {
@@ -54,4 +54,27 @@ test('un seigneur prévient, attaque, et peut gagner ; le bouclier le fait fuir'
   a.shieldUntil = 0; assert.ok(run(5, () => a.menace), 'il se met en marche'); assert.ok(g.viewMe(a.id).menace.n > 2); assert.ok(w.seen.some(([k, m]) => k === a.id && /marche sur ton château/.test(m.msg))); a.shieldUntil = w.now() + 20 * MIN; run(3); assert.ok(w.seen.some(([, m]) => /demi-tour/.test(m.msg))); assert.equal(a.log.length, 0);
   for (let i = 0; i < 16 && !(n.win && n.lose); i++) { a.shieldUntil = 0; a.pts = 40; a.army = { ...START.army }; a.defense = copie(START.defense); const l = a.log.length; delete a.raidAt; assert.ok(run(25, () => a.log.length > l), 'une bataille a lieu'); a.log[0].win ? n.win++ : n.lose++; if (!a.log[0].win) { assert.ok(a.pts < 40); assert.ok(a.shieldUntil > w.now()); } }
   assert.ok(n.lose > 0, 'ils gagnent parfois'); assert.ok(n.win > 0, 'et on peut les repousser : ' + JSON.stringify(n));
+});
+const sain = (plan, castle, msg) => { const v = P.verifier(copie(plan), castle); assert.equal(v.err, undefined, msg); assert.equal(v.ouvert, false, msg + ' : trou'); return v.plan; };
+test('pousser un mur agrandit le château sans jamais ouvrir de trou, et on peut revenir', () => {
+  for (const [nom, p0, castle] of [['depart', P.depart(), 1], ['octogone', P.garnir(P.MODELES.octogone.f(6, 'p'), 2, ['boulangerie', 'maison']), 2], ['avantcour', { ...P.garnir(P.MODELES.avantcour.f(7, 'p'), 3, ['boulangerie', 'maison']), fosse: 2 }, 3]]) {
+    const B = () => new P.Terrain(P.batiments(p0, castle), p0), F = P.facades(p0, castle, B()); assert.ok(F.length >= 4, nom);
+    for (const { c, dir } of F) { const e = `${c.i},${c.j},${c.d}`, w = P.cote(p0, e); for (const k of [1, 2, 3]) { const r = P.pousser(p0, w, dir, k, castle); assert.equal(r.err, undefined, nom + e); const q = sain(r.plan, castle, `${nom} ${e} +${k}`); assert.ok(P.metres(q) > P.metres(p0)); assert.ok(q.portes.length >= 1); assert.equal(q.deco.length, p0.deco.length); } }
+  }
+  const p = P.depart(), sud = P.cote(p, '0,4,0'), r = P.pousser(p, sud, [0, 1], 3, 1).plan, w = P.cote(r, '0,7,0'); assert.deepEqual(r.portes, [[0, 7, 0, 'b']]); assert.deepEqual([...P.edges(P.pousser(r, w, [0, 1], -3, 1).plan)].sort(), [...P.edges(p)].sort()); assert.match(P.pousser(p, sud, [0, 1], 12, 1).err, /domaine/);
+});
+test('tout élargir garde la forme, jusqu’au bord du domaine', () => {
+  for (const [p0, castle] of [[P.depart(), 1], [P.garnir(P.MODELES.octogone.f(6, 'p'), 2, ['boulangerie', 'maison', 'puits']), 2], [P.garnir(P.MODELES.double.f(8, 'p'), 4, ['boulangerie']), 4]]) { let p = p0, n = 0, r; while (!(r = P.elargir(p, castle)).err) { p = sain(r.plan, castle, 'cran ' + ++n); assert.equal(p.portes.length, p0.portes.length); assert.equal(p.tours.length, p0.tours.length); assert.equal(p.deco.length, p0.deco.length); } assert.ok(n >= 3, n); assert.ok(P.etendue(p) >= P.LAND[castle] - 3); }
+});
+test('chaque morceau s’accroche dehors : barbacane, basse-cour, bastion, faubourg, ferme, verger, enceinte', () => {
+  for (const [p0, castle] of [[P.depart(), 1], [{ ...P.garnir(P.MODELES.carre.f(6, 'p'), 2, ['boulangerie']), fosse: 1 }, 2], [P.garnir(P.MODELES.octogone.f(7, 'p'), 3, ['boulangerie']), 3]]) {
+    for (const k in P.AJOUTS) { let n = 0; for (const { c, dir } of P.facades(p0, castle)) { const e = P.cote(p0, `${c.i},${c.j},${c.d}`), r = P.ajouter(p0, k, e, dir, 'b', castle); if (r.err) continue; n++; const q = sain(r.plan, castle, `${k} château ${castle} mur ${c.i},${c.j},${c.d}`); assert.ok(P.prix(q) > P.prix(p0)); } assert.ok(n > 0, `${k} château ${castle}`); }
+    const r = P.enceinte(p0, castle, 'b'); assert.equal(r.err, undefined); assert.ok(sain(r.plan, castle, 'enceinte').portes.length > p0.portes.length);
+  }
+});
+test('bataille dans un domaine étendu : on se bat dans les cours, rejouable, sans traverser les murs', () => {
+  let p = P.depart(); const S = q => P.facades(p, 2).map(f => ({ c: P.cote(p, `${f.c.i},${f.c.j},${f.c.d}`), dir: f.dir })).find(f => f.dir[0] === q[0] && f.dir[1] === q[1]); let f = S([0, 1]); p = P.ajouter(p, 'barbacane', f.c, f.dir, 'p', 2).plan; f = S([1, 0]); p = P.ajouter(p, 'bassecour', f.c, f.dir, 'b', 2).plan; f = S([-1, 0]); p = P.ajouter(p, 'faubourg', f.c, f.dir, 'b', 2).plan; p = { ...sain(p, 2, 'tout'), fosse: 0 }; assert.ok(p.portes.length >= 4);
+  const setup = { v: 4, seed: 5, castle: 2, plan: p, def, trainD: {}, trainA: {}, groups: [{ side: 'sud', n: { soldat: 30, sapeur: 8 } }, { side: 'ouest', n: { mousquetaire: 12, canon: 2, cavalier: 8 } }] }, s = new Sim(setup), A = s.units.filter(u => u.side === 'A'), log = [{ t: 0, k: 'entrer', u: A.map(u => u.id) }];
+  for (const u of A) assert.ok(!s.G.blk[s.G.at(u.x, u.z)] && Math.max(Math.abs(u.x), Math.abs(u.z)) < 94, 'départ dégagé'); s.command(log[0]); while (!s.over) { s.step(); for (const u of s.units) if (u.alive && !u.gone && !u.high) for (const o of s.G.segs) assert.ok(!(o.on && P.cut(u.px, u.pz, u.x, u.z, o.seg)), `tick ${s.tick}`); }
+  assert.ok(s.open.length || s.b.some(b => b.kind === 'porte' && !b.alive), 'une porte tombe'); assert.deepEqual(replay(copie(setup), copie(log)).over, s.over); assert.notEqual(s.over.why, 'temps');
 });
