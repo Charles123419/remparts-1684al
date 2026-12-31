@@ -1,0 +1,26 @@
+// Le camp de siège derrière l'armée qui attaque : tentes, pavillon du capitaine, feux, tonneaux, chariots, piques en faisceaux.
+import { THREE, Kit, M, rnd } from './gfx.js';
+import { flagCanvas } from './flag.js';
+
+const LIN = ['#f1e7cf', '#e8dcc0', '#dccfb2', '#efe2c4'];
+function tente(r, L = 3.6, w = 1.45, h = 2.1) {
+  const k = new Kit(), c = LIN[r() * 4 | 0], l = L / 2; k.quad([w, 0, l], [w, 0, -l], [0, h, -l], [0, h, l], 'crepi', c); k.quad([-w, 0, -l], [-w, 0, l], [0, h, l], [0, h, -l], 'crepi', c); k.quad([-w, 0, l], [w, 0, l], [0, h, l], null, 'crepi', c); k.quad([w, 0, -l], [-w, 0, -l], [0, h, -l], null, 'crepi', c);
+  k.quad([-.5, 0, l + .02], [.5, 0, l + .02], [0, h * .8, l + .02], null, 'crepi', '#2b2119'); k.cyl(.04, .04, h + .35, 0, (h + .35) / 2, l + .05, 'bois', '#8a6a45', 6); k.cyl(.04, .04, h + .35, 0, (h + .35) / 2, -l - .05, 'bois', '#8a6a45', 6); for (const s of [-1, 1]) for (const e of [-1, 1]) k.box(.06, .3, .06, s * (w + .55), .1, e * l * .8, 'bois', '#7a5c3a'); return k;
+}
+function pavillon(col) {
+  const k = new Kit(), c = new THREE.Color(col).lerp(new THREE.Color('#fff'), .12); k.lathe([[2.75, 0], [2.6, 2.1]], 0, 0, 0, 'crepi', '#f1e7cf', 16, true); k.lathe([[2.95, 1.85], [2.8, 2.25], [1.3, 3.5], [.06, 4.7]], 0, 0, 0, 'crepi', c, 16, true); k.quad([-.65, 0, 2.74], [.65, 0, 2.74], [.35, 2, 2.66], [-.35, 2, 2.66], 'crepi', '#2b2119'); k.cyl(.05, .05, 3.4, 0, 6.2, 0, 'bois', '#8a6a45', 6); return k;
+}
+const tonneau = () => { const k = new Kit(); k.lathe([[.27, 0], [.34, .28], [.34, .5], [.27, .8], [.02, .8]], 0, 0, 0, 'bois', '#a5794a', 10); for (const y of [.12, .66]) k.cyl(.315, .315, .05, 0, y, 0, 'metal', '#4a4642', 10); return k; };
+const caisse = r => { const k = new Kit(); k.box(.9, .55, .6, 0, .28, 0, 'bois', '#9b7448', r() * .4); if (r() < .5) k.box(.7, .5, .55, .1, .8, 0, 'bois', '#87643d', r()); return k; };
+const faisceau = () => { const k = new Kit(); for (let i = 0; i < 6; i++) { const a = i * 1.047; k.cyl(.03, .03, 3.4, Math.cos(a) * .42, 1.6, Math.sin(a) * .42, 'bois', '#7d5a36', 5, -Math.sin(a) * .26, Math.cos(a) * .26); } return k; };
+const foyer = () => { const k = new Kit(); for (let i = 0; i < 7; i++) { const a = i * .9; k.add(new THREE.DodecahedronGeometry(.17, 0), M(Math.cos(a) * .62, .08, Math.sin(a) * .62, a, a), 'moellon', '#b9ab95'); } for (let i = 0; i < 4; i++) k.cyl(.07, .07, .9, 0, .16, 0, 'bois', '#3a2a1c', 6, 1.4, i * .8); for (const s of [-1, 1]) k.cyl(.035, .035, 1.5, s * .8, .75, 0, 'bois', '#6d5030', 5); k.cyl(.03, .03, 1.7, 0, 1.42, 0, 'bois', '#6d5030', 5, 0, 1.571); k.lathe([[.02, .72], [.24, .78], [.27, 1.05]], 0, 0, 0, 'metal', '#2c2a29', 10); return k; };
+const chariot = () => { const k = new Kit(); k.box(1.5, .1, 2.9, 0, .85, 0, 'bois', '#8a6540'); for (const s of [-1, 1]) { k.box(.08, .5, 2.9, s * .74, 1.12, 0, 'bois', '#7a5836'); k.add(new THREE.TorusGeometry(.58, .07, 6, 18), M(s * .88, .6, -.2, 0, 1.571), 'bois', '#5e4329'); for (let i = 0; i < 4; i++) k.box(.05, 1.1, .06, s * .88, .6, -.2, 'bois', '#6d5030', 0, i * .785); k.box(.08, .08, 2, s * .4, .7, 2.3, 'bois', '#7a5836', 0, .12); } k.box(1.2, .55, 1.6, 0, 1.2, -.4, 'crepi', '#cdbf9f', .1); return k; };
+
+/** loin = distance où commence l'armée ; sol(x, z) = hauteur du terrain. Renvoie la position des feux, pour la fumée. */
+export function camp(scene, { side = 'sud', loin = 60, sol, seed = 1, color, flag, route = () => 0 }) {
+  const [nx, nz] = { sud: [0, 1], nord: [0, -1], est: [1, 0], ouest: [-1, 0] }[side], r = rnd(seed * 31 + 7), K = new Kit(), feux = [], pris = [], face = Math.atan2(-nx, -nz), D = Math.min(93, loin + 15), G = new THREE.Group();
+  const met = (k, a, d, e, ry = 0) => { let x, z; for (let t = 0; t < 8; t++) { x = nx * d + nz * a; z = nz * d - nx * a; if (Math.hypot(x, z) < 99 && pris.every(p => (p[0] - x) ** 2 + (p[1] - z) ** 2 > (p[2] + e) ** 2) && (side !== 'sud' || Math.abs(x - route(z)) > e + 2.4)) { pris.push([x, z, e]); K.put(typeof k === 'function' ? k(r) : k, M(x, sol(x, z) - .03, z, 0, face + ry)); return [x, z]; } a += (a < 0 ? -1 : 1) * 1.7; } return null; };
+  const p = met(pavillon(color), 9, D + 1.5, 3.4); for (const s of [-1, 1]) { const f = met(foyer, s * 15, D, 1.6); if (f) feux.push(f); for (let i = 0; i < 6; i++) met(tente, s * (11 + (i % 3) * 6.2 + r()), D + (i > 2 ? 5.2 : -3.4) + r() * .8, 2.3, (r() - .5) * .35 + (i > 2 ? 0 : .1)); met(faisceau, s * (8 + r() * 3), D - 3, .8); met(chariot, s * (30 + r() * 4), D - 1, 2, r() * 2); for (let i = 0; i < 5; i++) met(tonneau, s * (17 + i * .8), D - 7 + r() * .8, .36); for (let i = 0; i < 3; i++) met(caisse, s * (22 + i * 1.4), D - 7.4 + r(), .6, r() * 3); }
+  G.add(K.build()); if (p) { const t = new THREE.CanvasTexture(flagCanvas(flag, 128, 96)); t.colorSpace = THREE.SRGBColorSpace; const g = new THREE.PlaneGeometry(1.7, 1.25, 10, 1), a = g.attributes.position; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin(a.getX(i) * 3.4) * .13); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: .9 })); m.material.userData.own = true; m.castShadow = true; m.position.set(p[0] + .87, sol(...p) + 7.15, p[1]); G.add(m); G.userData.fin = () => t.dispose(); }
+  scene.add(G); return { G, feux, pris };
+}

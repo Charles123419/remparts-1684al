@@ -1,0 +1,30 @@
+REMPARTS 1684
+
+POUR JOUER AVEC TES AMIS
+
+Sur Windows
+1. Clic droit sur le fichier zip, puis "Extraire tout".
+2. Ouvre le dossier "Remparts 1684" et double-clique sur "JOUER sur Windows".
+   Si Windows affiche "Windows a protégé votre ordinateur" : clique sur
+   "Informations complémentaires", puis sur "Exécuter quand même".
+
+Sur Mac
+1. Double-clique sur le zip pour l'ouvrir.
+2. Double-clique sur "JOUER sur Mac". Si le Mac refuse : Réglages Système,
+   "Confidentialité et sécurité", puis "Ouvrir quand même" tout en bas.
+
+Ensuite
+3. Une page s'ouvre dans ton navigateur. Attends que le lien apparaisse.
+4. Clique sur "Copier le lien" et envoie-le à tes amis.
+5. Clique sur "Jouer" et choisis un pseudo. Tes amis font pareil avec le lien.
+   Vous êtes tous sur la même carte.
+
+BON À SAVOIR
+- Toi seul télécharges le jeu. Tes amis ouvrent juste le lien.
+- Le jeu marche tant que la fenêtre noire est ouverte et ton ordinateur allumé.
+- Le lien change à chaque lancement : renvoie le nouveau à tes amis. Pour
+  retrouver leur château, ils tapent leur pseudo et leur code secret
+  (dans le château, bouton "Changer d'appareil").
+- Vos châteaux sont gardés dans jeu/data. Ne supprime pas ce dossier.
+- La première fois, il faut télécharger environ 150 Mo.
+- Envoie le lien seulement à des gens que tu connais.
