@@ -5,3 +5,4 @@ dist-demo/
 __pycache__/
 dist-maison/
 outils/
+dist-html/

@@ -24,12 +24,14 @@ test('comptes, triche et fichiers', async () => {
 });
 test('un ami attaque : l’autre est prévenu en direct', async () => {
   const s = await boot({ file: ':memory:' }); try {
-    const a = client(s), b = client(s), A = (await a('inscription', { name: 'Ana', pass: 'secret12' })).me, B = (await b('inscription', { name: 'Ben', pass: 'secret12' })).me; s.game.p[B.id].shieldUntil = 0;
+    const a = client(s), b = client(s), A = (await a('inscription', { name: 'Ana', pass: 'secret12' })).me, B = (await b('inscription', { name: 'Ben', pass: 'secret12' })).me; s.game.p[B.id].shieldUntil = 0; s.game.online = () => true;
     assert.ok((await b('direct', { id: 'rien' })).error, 'rejoindre une bataille n’ouvre pas le flux');
     const es = await fetch(s.url + '/api/direct', { headers: { cookie: b.cookie() } }), rd = es.body.getReader(); await a('defense', { defense: {} });
-    const { battle } = await a('attaquer', { id: B.id, groups: [{ side: 'sud', n: { soldat: 4 } }] }); assert.equal((await b('ordres', { id: battle.id, list: [], done: true })).code, 400, 'seul l’attaquant commande'); assert.equal((await b('revoir', { id: battle.id })).code, 400);
+    const { battle } = await a('attaquer', { id: B.id, groups: [{ side: 'sud', n: { soldat: 4 } }] }); assert.equal((await b('ordres', { id: battle.id, list: [], done: true })).code, 400, 'seul l’attaquant commande'); assert.ok(battle.live, 'Ben est là : la bataille est en direct'); const v = (await b('direct', { id: battle.id })).battle; assert.equal(v.camp, 'D'); assert.equal((await b('direct-ordres', { id: battle.id, list: [{ k: 'replier', u: v.setup ? [0, 1, 2] : [] }] })).code, 200);
     let txt = ''; while (!/Ana attaque/.test(txt)) txt += new TextDecoder().decode((await rd.read()).value); rd.cancel();
-    const r = await a('ordres', { id: battle.id, list: [{ t: 0, k: 'replier', u: [10, 11, 12, 13] }], done: true }); assert.equal(r.res.why, 'repli'); assert.equal((await b('revoir', { id: battle.id })).battle.res.why, 'repli'); assert.equal(r.me.id, A.id);
+    const B2 = s.game.battles[battle.id], U = s.game.simOf(B2).units; B2.live.start = Date.now(); assert.equal((await a('direct-ordres', { id: battle.id, list: [{ k: 'replier', u: U.filter(u => u.side === 'A').map(u => u.id) }] })).code, 200); assert.deepEqual(B2.orders.map(o => o.d || 0), [1, 0]); B2.live.start -= 300000; s.game.tick(); assert.equal((await b('revoir', { id: battle.id })).battle.res.why, 'repli'); assert.equal((await a('moi')).me.id, A.id);
+    // Ben parti, Ana joue seule comme avant
+    s.game.present = () => false; s.game.p[B.id].shieldUntil = 0; s.game.p[A.id].army = { soldat: 6 }; const seul = (await a('attaquer', { id: B.id, groups: [{ side: 'sud', n: { soldat: 4 } }] })).battle; assert.ok(!seul.live); assert.equal((await b('ordres', { id: seul.id, list: [], done: true })).code, 400, 'seul l’attaquant commande'); assert.equal((await b('revoir', { id: seul.id })).code, 400); const r = await a('ordres', { id: seul.id, list: [{ t: 0, k: 'replier', u: s.game.battles[seul.id] ? Array.from({ length: 40 }, (_, i) => i) : [] }], done: true }); assert.equal(r.res.why, 'repli');
   } finally { await s.stop(); }
 });
 test('armes, drapeau et amis passent par le serveur', async () => {

@@ -2,7 +2,7 @@
 // Ces fonctions sont ajoutées à Game (engine.js).
 import { CLAN, CASTLES, FOURS, FORT_MIN, FORT_MAX, SAVOIRS, SAVOIR_COST, ROLES, UNITS, TYPES, SIDES, count, defenders, cleanFlag, armOf, freeArms, post, power } from './rules.js';
 import { no, int, troop, s, plain } from './base.js';
-import { Sim, advance, MAX_TICKS, ORDER_KINDS, TICK } from './sim.js';
+import { Sim, advance, MAX_TICKS, ORDER_KINDS, DEF_KINDS, TICK } from './sim.js';
 import { pilote } from './pilote.js';
 
 const MS = TICK * 1000, LEAD = 4, MAX_LIVE = 5000;   // un ordre s'exécute 0,4 s après son arrivée : tout le monde a le temps de le recevoir
@@ -160,7 +160,7 @@ export const clans = {
       setup: { ...this.setupFor(chef, o), groups, big: true } };
     this.battles[b.id] = b; this.save('b:' + b.id, b); this.simOf(b); this.tell(c, `L’assaut de ${o.name} commence !`, { sys: 1, bat: b.id }); this.emitC(c, { t: 'assaut', b: b.id, msg: `L’assaut de ${o.name} commence !`, parts: P.map(q => q.id) }); this.warnDefenders(b, `Le clan ${c.name} donne l’assaut ${o.fort ? 'à votre forteresse' : 'à ton château'} !`); this.emit(null, { t: 'carte' }); return b;
   },
-  warnDefenders(b, msg) { const o = this.p[b.def], t = { t: 'alerte', msg, ...(b.live && { bat: b.id }) }; if (o.fort) { const c = this.clans[o.clan]; if (c) { this.tell(c, msg, { sys: 1, ...(b.live && { bat: b.id }) }); this.emitC(c, t); } } else { if (!o.npc) this.emit(o.id, t); const c = o.clan && this.clans[o.clan]; if (c) this.tell(c, `${b.attName} attaque ${o.name} !`, { sys: 1, ...(b.live && { bat: b.id }) }); } },
+  warnDefenders(b, msg) { const o = this.p[b.def], t = { t: 'alerte', msg, ...(b.live && { bat: b.id }) }; if (o.fort) { const c = this.clans[o.clan]; if (c) { this.tell(c, msg, { sys: 1, ...(b.live && { bat: b.id }) }); this.emitC(c, t); } } else { if (!o.npc) this.emit(o.id, this.seigneurDe(b, o.id) && b.live ? { ...t, def: 1 } : t); const c = o.clan && this.clans[o.clan]; if (c) this.tell(c, `${b.attName} attaque ${o.name} !`, { sys: 1, ...(b.live && { bat: b.id }) }); } },
 
   // ---------- Bataille en direct : le serveur tient l'horloge ----------
   simOf(b) { return (this.sims[b.id] ??= { sim: new Sim(b.setup), at: 0, memo: {}, see: {} }).sim; },
@@ -177,9 +177,13 @@ export const clans = {
   emitB(b, m) { for (const id in this.sims[b.id]?.see || {}) this.emit(id, m); },
   addOrder(b, o) { const sim = this.simOf(b); if (b.orders.length >= MAX_LIVE) return; const c = { t: Math.max(sim.tick + LEAD, b.orders.at(-1)?.t ?? 0), ...o }; b.orders.push(c); this.emitB(b, { t: 'ordre', b: b.id, i: b.orders.length - 1, o: c }); },
   liveOrders(id, bid, list) {
-    const b = this.battles[bid]; if (!b?.live) no('Bataille introuvable.'); if (b.res) return { ok: true }; const me = b.parts.findIndex(q => q.id === id); if (me < 0) no('Tu regardes seulement cette bataille.'); if (!Array.isArray(list) || list.length > 30) no('Trop d’ordres.'); const sim = this.simOf(b); if (sim.over) return { ok: true };
+    const b = this.battles[bid]; if (!b?.live) no('Bataille introuvable.'); if (b.res) return { ok: true }; const me = b.parts.findIndex(q => q.id === id), chef = me < 0 && this.seigneurDe(b, id); if (me < 0 && !chef) no('Tu regardes seulement cette bataille.'); if (!Array.isArray(list) || list.length > 30) no('Trop d’ordres.'); const sim = this.simOf(b); if (sim.over) return { ok: true };
     for (const o of list) {
       if (!ORDER_KINDS.includes(o?.k) || !Array.isArray(o.u) || o.u.length > 100) no('Ordre invalide.');
+      if (chef) {   // le seigneur du château commande toute sa garnison, renforts compris
+        if (!DEF_KINDS.includes(o.k)) no('Ordre invalide.'); const u = o.u.filter(k => Number.isInteger(k) && sim.units[k]?.side === 'D'); if (!u.length) continue; const c = { k: o.k, d: 1, u };
+        if (o.k === 'aller') { if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) no('Ordre invalide.'); c.x = o.x; c.z = o.z; if (Number.isInteger(o.b)) c.b = o.b; } this.addOrder(b, c); continue;
+      }
       // chacun ses soldats ; le chef de l'assaut mène aussi ceux des absents
       const u = o.u.filter(k => { const q = Number.isInteger(k) && sim.units[k]; if (!q || q.side !== 'A') return false; if (q.own === me) return true; if (me || b.parts[q.own].in) return false; b.parts[q.own].led = true; return true; }); if (!u.length) continue;
       const c = { k: o.k, u }; if (o.k === 'aller') { if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) no('Ordre invalide.'); c.x = o.x; c.z = o.z; } if (o.k === 'cible') { if (!Number.isInteger(o.b)) no('Ordre invalide.'); c.b = o.b; } if (o.k === 'grimper' && Number.isInteger(o.b)) c.b = o.b; this.addOrder(b, c);

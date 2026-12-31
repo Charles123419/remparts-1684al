@@ -158,7 +158,7 @@ export function construire({ el, me, stage, toast, valider, fini }) {
     tap(x, y) {
       const p = point(x, y); if (!p || /fosse|modeles|plus/.test(outil)) return; if (outil === 'main') return choisir(vise(x, y)); const T3 = outil === 'tour';
       if (outil === 'deco') { if (sel) return lache(); const c = cherche(p, decor, -1); if (c.err) return dis(c.err); fait(p => { p.deco.push([decor, c.i, c.j, T.inside(c.i * 1.5, c.j * 1.5) ? face(c.i * 1.5, c.j * 1.5) : (face(c.i * 1.5, c.j * 1.5) + 2) % 4]); }); poussiere(c.i * 1.5, c.j * 1.5); return sfx.toc(); }
-      const v = vise(x, y), nom = T3 ? 'tours' : 'portes', w = T3 ? 2 : 3; if (v?.t === outil) { if (P[nom][v.i][w] === matP) return dis(T3 ? 'Il y a déjà une tour ici.' : 'Il y a déjà une porte ici.'); fait(p => { p[nom][v.i][w] = matP; }); poussiere(p.x, p.z); return sfx.mur(); } const q = v?.p || p; T3 ? poserTour(q, matP) : poserPorte(q, matP);
+      const v = vise(x, y), nom = T3 ? 'tours' : 'portes', w = T3 ? 2 : 3; if (v?.t === outil && P[nom][v.i]) { if (P[nom][v.i][w] === matP) return dis(T3 ? 'Il y a déjà une tour ici.' : 'Il y a déjà une porte ici.'); fait(p => { p[nom][v.i][w] = matP; }); poussiere(p.x, p.z); return sfx.mur(); } const q = v?.p || p; T3 ? poserTour(q, matP) : poserPorte(q, matP);
     },
     annule() { trait = null; ghost.visible = false; etiq.hidden = true; if (pend) { pend = null; peins(); } }
   };

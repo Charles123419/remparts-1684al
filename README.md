@@ -71,6 +71,16 @@ On touche un soldat, on choisit combien partent avec lui (du même genre, les pl
 - **En bataille** : ils quittent leur bataillon le temps d'un ordre ; tous les boutons (Entrer, Tenir, Grimper…) ne valent alors que pour eux. Pour tout le bataillon, on touche sa carte.
 - **Dans son château** : la cour, le haut d'un mur, ou jusqu'à 12 m devant ses murs. Les positions sont gardées (`defense.pos`) et servent à la prochaine attaque. Un soldat placé défend : il ne part plus à l'attaque.
 
+### Défendre son château en direct
+
+Quand un seigneur de l'ordinateur attaque, ou un ami alors que tu es connecté, la bataille se joue en direct et tu commandes ta garnison (bandeau rouge « Commander la défense »).
+On touche un soldat puis un endroit : au sol, ou un mur pour monter au rempart. « Tous au drapeau », « Sortir attaquer » et « Garder ici » valent pour la troupe choisie.
+Si tu n'es pas là, ta garnison se défend toute seule.
+
+### « Feu ! »
+
+Tous les tireurs choisis tirent ensemble : une salve plus précise et plus forte, toutes les 25 secondes. Valable en attaque et en défense.
+
 ### Construire son château
 
 Dans **Château**, chaque amélioration (niveau, murs, tours, taille, porte, fossé, boulangerie) tient sur une ligne : on touche, on voit le résultat en 3D avec le prix, puis on construit. Sept missions guident les nouveaux joueurs.
@@ -95,7 +105,7 @@ Pour tout placer soi-même : **Château > Ouvrir le chantier**. Tout s'y fait au
 ### Les châteaux de l'ordinateur
 
 La carte est peuplée de seigneurs joués par l'ordinateur : faciles, moyens ou redoutables.
-Quand ton bouclier est baissé, l'un d'eux marche parfois sur ton château. Tu es prévenu 3 minutes avant, et il peut gagner.
+Quand ton bouclier est baissé, l'un d'eux marche parfois sur ton château. Tu es prévenu 3 minutes avant, et il peut gagner. Tu peux commander ta défense en direct.
 Pour jouer sans eux, mets la variable `BOTS=0` sur le serveur. Leurs réglages sont dans `shared/seigneurs.js`.
 
 ### Les clans
@@ -125,6 +135,7 @@ Tous les chiffres sont dans `shared/rules.js`.
 - `public/art/` : soldats, chevaux, pierres, sols et ciel ; `atelier/` contient les programmes (Python et Blender) qui les ont fabriqués
 - `test/` : `npm test`
 - `scripts/build-demo.mjs` : version solo sans serveur
+- `scripts/build-html.mjs` : la version solo en un seul fichier HTML, qui marche sans Internet (`dist-html/`)
 
 ## Triche
 

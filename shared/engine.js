@@ -12,7 +12,7 @@ export { GameError };
 const ones = () => Object.fromEntries(TYPES.map(t => [t, 1]));
 
 const BATTLE_TIMEOUT = 15 * 60 * 1000, MAX_ORDERS = 1500, LOG_MAX = 20;
-const VERSION = 5, MAX_FRIENDS = 60;
+const VERSION = 5, REGLES = 6, MAX_FRIENDS = 60;
 const BRIGANDS = ['Fort des Corbeaux', 'Camp du Loup Gris', 'Tour du Gué', 'Fort de la Main Noire', 'Nid du Vautour', 'Moulin Brûlé', 'Fort du Vieux Chêne', 'Repaire du Borgne', 'Bastide des Ronces', 'Fort du Pendu', 'Butte aux Renards', 'Château de Rouillé'];
 
 // ---- Carte : les châteaux sont posés en spirale sur une grille hexagonale un peu irrégulière ----
@@ -33,7 +33,7 @@ export class Game {
   /** io.save(key, valueOrNull) est appelé à chaque changement ; io.emit(who|null, message) prévient les joueurs. */
   constructor({ data = {}, save = () => {}, emit = () => {}, now = Date.now, rand = Math.random, bots = null } = {}) {
     this.bots = bots;
-    this.p = {}; this.battles = {}; this.save = save; this.emit = emit; this.now = now; this.rand = rand; this.sessions = {}; this.clans = {}; this.rallies = {}; this.wars = {}; this.sims = {}; this.talk = {}; this.online = () => true;
+    this.p = {}; this.battles = {}; this.save = save; this.emit = emit; this.now = now; this.rand = rand; this.sessions = {}; this.clans = {}; this.rallies = {}; this.wars = {}; this.sims = {}; this.talk = {}; this.online = () => true; this.present = () => false;
     this.slotPos = slotPos; this.isNpcSlot = isNpcSlot; const kinds = { p: this.p, b: this.battles, c: this.clans, r: this.rallies, w: this.wars };
     for (const [k, v] of Object.entries(data)) if (k[1] === ':' && kinds[k[0]]) kinds[k[0]][v.id] = v;
     this.upgradeSaves(); this.fillNpcs(); this.fillBots();
@@ -92,13 +92,15 @@ export class Game {
   // ---------- Ce que voit un joueur ----------
   viewMe(id) {
     const p = this.me(id), now = this.now(), b = p.block, live = b.n && now - b.start < PROTECT_MS, g = avance(p); if (g !== (p.guide || 0)) { p.guide = g; this.put(p); }
-    return { ...p, block: { n: live ? b.n : 0, until: live ? b.start + PROTECT_MS : 0 }, power: power(p.army, p.train, p.castle), besieged: this.besieged(id), cap: this.capOf(p), logis: this.logis(p), pain: FOURS[p.four].pain, menace: this.menaceOn(id), tag: this.clanOf(id)?.tag || null, clanFlag: this.clanOf(id)?.flag || null, away: this.awayTroops(id), echellesOut: this.laddersOut(id), guests: this.guests(id).map(({ p: q, n }) => ({ id: q.id, name: q.name, color: q.color, flag: q.flag, arms: q.arms, n })), attacking: this.attackOf(id)?.id || null, live: !!this.attackOf(id)?.live, now };
+    return { ...p, block: { n: live ? b.n : 0, until: live ? b.start + PROTECT_MS : 0 }, power: power(p.army, p.train, p.castle), besieged: this.besieged(id), cap: this.capOf(p), logis: this.logis(p), pain: FOURS[p.four].pain, menace: this.menaceOn(id), tag: this.clanOf(id)?.tag || null, clanFlag: this.clanOf(id)?.flag || null, away: this.awayTroops(id), echellesOut: this.laddersOut(id), guests: this.guests(id).map(({ p: q, n }) => ({ id: q.id, name: q.name, color: q.color, flag: q.flag, arms: q.arms, n })), attacking: this.attackOf(id)?.id || null, live: !!this.attackOf(id)?.live, defends: this.lives().find(b => this.seigneurDe(b, id))?.id || null, now };
   }
   viewMap(id) {
     const now = this.now(), mine = new Set(this.me(id).friends), my = this.p[id].clan, G = {}; for (const p of Object.values(this.p)) for (const a of p.aid || []) G[a.to] = (G[a.to] || 0) + count(a.n);
     return Object.values(this.p).map(p => ({ id: p.id, name: p.name, x: p.x, z: p.z, color: p.color, flag: this.flagOn(p), castle: p.castle, npc: !!p.npc, fort: !!p.fort, bot: !!p.bot, ...(p.rang && { rang: p.rang }), ...(p.plan && { plan: { ...p.plan, deco: p.plan.deco.filter(d => d[0] === 'maison' || d[0] === 'moulin' || d[0] === 'chapelle') } }), clan: p.clan || null, ally: !!my && p.clan === my, me: p.id === id, friend: mine.has(p.id), glory: p.glory, total: p.total || 0,
       shieldUntil: p.shieldUntil > now ? p.shieldUntil : 0, garrison: count(defenders(p.defense)) + (G[p.id] || 0), power: power(p.npc ? p.army : defenders(p.defense), p.train, p.castle) + (G[p.id] || 0) * 9, besieged: this.besieged(p.id) }));
   }
+  /** Est-ce son château qu'on attaque ? Alors c'est lui qui commande la garnison. */
+  seigneurDe(b, id) { return b.def === id && !!b.setup.plan; }
   besieged(id) { return Object.values(this.battles).some(b => !b.res && b.def === id); }
   attackOf(id) { return Object.values(this.battles).find(b => !b.res && (b.parts ? b.parts.some(q => q.id === id) : b.att === id)); }
 
@@ -203,10 +205,11 @@ export class Game {
 
   // ---------- Attaques ----------
   /** Les deux camps, tels que le moteur de bataille les attend. */
-  setupFor(p, o) { const allies = this.alliesFor(o.id), boostA = this.boostOf(p), boostD = this.boostOf(o); return { v: VERSION, seed: Math.floor(this.rand() * 2 ** 31), castle: o.castle, ...(o.plan && { plan: structuredClone(o.plan) }), def: structuredClone(o.defense), trainD: { ...o.train }, trainA: { ...p.train }, armsD: { ...o.arms }, armsA: { ...p.arms }, ...(boostA && { boostA }), ...(boostD && { boostD }), ...(allies.length && { allies }) }; }
+  setupFor(p, o) { const allies = this.alliesFor(o.id), boostA = this.boostOf(p), boostD = this.boostOf(o); return { v: REGLES, seed: Math.floor(this.rand() * 2 ** 31), castle: o.castle, ...(o.plan && { plan: structuredClone(o.plan) }), def: structuredClone(o.defense), trainD: { ...o.train }, trainA: { ...p.train }, armsD: { ...o.arms }, armsA: { ...p.arms }, ...(boostA && { boostA }), ...(boostD && { boostD }), ...(allies.length && { allies }) }; }
   startAttack(id, target, groups) {
     const p = this.me(id), o = this.me(target), now = this.now(); this.sweep(); if (this.attackOf(id)) no('Tu as déjà une attaque en cours.'); const why = this.refuseTarget(id, o); if (why) no(why);
     const gs = this.cleanGroups(id, groups, MAX_GROUPS); this.checkFree(id, gs);
+    if (!o.npc && !o.bot && this.present(o.id)) { return this.direct(id, this.raid(p, o, gs).id).battle; }   // il est là : il défend son château en direct
     const b = { id: this.uid(), att: id, def: target, attName: p.name, defName: o.name, attColor: p.color, defColor: o.color, attFlag: p.flag, defFlag: this.flagOn(o), at: now, orders: [], res: null, setup: { ...this.setupFor(p, o), groups: gs } };
     this.battles[b.id] = b; this.save('b:' + b.id, b);
     this.emit(null, { t: 'carte' }); this.warnDefenders(b, o.fort ? `${p.name} attaque votre forteresse !` : `${p.name} attaque ton château ! Ta garnison se défend.`);
@@ -215,7 +218,7 @@ export class Game {
   viewBattle(id, bid) {
     const b = this.battles[bid]; if (!b || !this.canSee(b, id)) no('Bataille introuvable.');
     if (!b.res && !b.live && b.att !== id) no('La bataille n’est pas finie.'); const me = b.parts?.findIndex(q => q.id === id) ?? -1;
-    return { id: b.id, attName: b.attName, defName: b.defName, attColor: b.attColor, defColor: b.defColor, attFlag: b.attFlag, defFlag: b.defFlag, mine: b.parts ? me >= 0 : b.att === id, setup: b.setup, orders: b.res || b.live ? b.orders : [], res: b.res, ...(b.live && { live: { ...b.live, now: this.now() }, me, parts: b.parts.map(({ id, name, color, flag, in: on }) => ({ id, name, color, flag, in: !!on, bot: !!this.p[id]?.bot })) }) };
+    return { id: b.id, attName: b.attName, defName: b.defName, attColor: b.attColor, defColor: b.defColor, attFlag: b.attFlag, defFlag: b.defFlag, mine: b.parts ? me >= 0 : b.att === id, ...(b.live && !b.res && this.seigneurDe(b, id) && { camp: 'D' }), setup: b.setup, orders: b.res || b.live ? b.orders : [], res: b.res, ...(b.live && { live: { ...b.live, now: this.now() }, me, parts: b.parts.map(({ id, name, color, flag, in: on }) => ({ id, name, color, flag, in: !!on, bot: !!this.p[id]?.bot })) }) };
   }
   /** Les ordres arrivent au fil de la bataille ; `done` = la bataille est finie chez le joueur. */
   orders(id, bid, list, done) {

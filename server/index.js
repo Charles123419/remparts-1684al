@@ -42,7 +42,7 @@ export async function createServer(opts = {}) {
   const emit = (who, m) => { for (const [id, set] of streams) if (who === null || who === id) for (const r of set) r.send(m); };
   const game = new Game({ data, save: store.save, emit, now: opts.now, bots: opts.bots ?? (process.env.BOTS === '0' ? null : process.env.NODE_TEST_CONTEXT ? null : {}) });
   // Un joueur est « là » si sa page est ouverte ; on patiente 8 secondes en cas de petite coupure.
-  const seen = new Map(); game.online = id => streams.has(id) || Date.now() - (seen.get(id) || 0) < 8000;
+  const seen = new Map(); game.present = id => streams.has(id); game.online = id => streams.has(id) || Date.now() - (seen.get(id) || 0) < 8000;
 
   // ---------- Comptes ----------
   const tries = new Map();   // freine les essais de mots de passe

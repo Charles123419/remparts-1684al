@@ -2,13 +2,14 @@
 import { PushupCounter } from './pushup.js';
 import { sfx, say } from './audio.js';
 
-const V = new URL('../vendor/mediapipe/', import.meta.url).href, MODEL = new URL(window.REMPARTS_DEMO ? '../models/pose.json' : '../models/pose_landmarker_lite.task', import.meta.url).href;
+// Dans le jeu en un seul fichier (scripts/build-html.mjs), REMPARTS_SEUL donne l'adresse de chaque morceau rangé dans la page.
+const SEUL = window.REMPARTS_SEUL, lieu = p => SEUL ? SEUL(p) : new URL('../' + p, import.meta.url).href, V = 'vendor/mediapipe/', TEXTE = window.REMPARTS_DEMO && !SEUL, MODEL = lieu(TEXTE ? 'models/pose.json' : 'models/pose_landmarker_lite.task');
 const BONES = [[11, 13], [13, 15], [12, 14], [14, 16], [11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 const HINT = { absent: 'Je ne te vois pas. Recule un peu.', bras: 'Montre bien tes bras à la caméra.', debout: 'Mets-toi en position de pompe.', mains: 'Pose les mains au sol, sous les épaules.' };
 let brain;
 
 async function fetchProgress(url, on) {
-  const r = await fetch(url); if (!r.ok) throw new Error('modèle introuvable'); const total = +r.headers.get('content-length') || (window.REMPARTS_DEMO ? 7703674 : 5777746), rd = r.body.getReader(), parts = []; let n = 0;
+  const r = await fetch(url); if (!r.ok) throw new Error('modèle introuvable'); const total = +r.headers.get('content-length') || (TEXTE ? 7703674 : 5777746), rd = r.body.getReader(), parts = []; let n = 0;
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; on(Math.min(1, n / total)); }
   const b = new Uint8Array(n); let o = 0; for (const p of parts) { b.set(p, o); o += p.length; }
   if (!url.endsWith('.json')) return b; // la démo range le modèle en texte (base64)
@@ -16,8 +17,8 @@ async function fetchProgress(url, on) {
 }
 export async function loadBrain(on = () => {}) {
   if (brain) return brain;
-  const [{ PoseLandmarker }, buf] = await Promise.all([import(V + (window.REMPARTS_DEMO ? 'vision_bundle.js' : 'vision_bundle.mjs')), fetchProgress(MODEL, p => on(p * .8))]); on(.85);
-  const files = { wasmLoaderPath: V + 'wasm/vision_wasm_internal.js', wasmBinaryPath: V + 'wasm/vision_wasm_internal.wasm' };
+  const [{ PoseLandmarker }, buf] = await Promise.all([import(lieu(V + (TEXTE ? 'vision_bundle.js' : 'vision_bundle.mjs'))), fetchProgress(MODEL, p => on(p * .8))]); on(.85);
+  const files = { wasmLoaderPath: lieu(V + 'wasm/vision_wasm_internal.js'), wasmBinaryPath: lieu(V + 'wasm/vision_wasm_internal.wasm') };
   const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: buf.slice(), delegate }, runningMode: 'VIDEO', numPoses: 1 });
   try { brain = await make('GPU'); } catch { brain = await make('CPU'); } on(1); return brain;
 }

@@ -15,7 +15,7 @@ import { sfx } from './audio.js';
 const sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 // ---------- Terrain autour d'un château (vue château et bataille) ----------
 export const hill = (x, z) => { const d = Math.sqrt(x * x + z * z); return Math.max(0, d - 98) * .13 * (.4 + noise(x * .02 + 3, z * .02 + 8) * 1.5) * sm(98, 130, d); };
-const chemin = z => Math.sin(z * .045) * 5 * sm(32, 75, z);
+export const chemin = z => Math.sin(z * .045) * 5 * sm(32, 75, z);
 /** Un petit village : maisons, église. Tout est fondu en quelques maillages. */
 function hameau(list, clocher) { const k = new Kit(); for (const [x, y, z, a, w, e, s] of list) k.put(maison(w, 5, { etages: e, seed: s, low: MOBILE }), M(x, y, z, 0, a)); if (clocher) { const [x, y, z] = clocher, m = new Kit(); m.box(4.2, 13, 4.2, 0, 6.5, 0, 'moellon', '#f7ecd8'); m.box(7, 6.5, 14, 0, 3.25, 8.5, 'moellon', '#f7ecd8'); m.quad([3.9, 6.3, 15.8], [3.9, 6.3, 1.4], [0, 11.4, 1.4], [0, 11.4, 15.8], 'ardoise', '#fff'); m.quad([-3.9, 6.3, 1.4], [-3.9, 6.3, 15.8], [0, 11.4, 15.8], [0, 11.4, 1.4], 'ardoise', '#fff'); m.quad([-3.5, 6.4, 15.5], [3.5, 6.4, 15.5], [0, 11, 15.5], null, 'moellon', '#f7ecd8'); m.lathe([[3.4, 13], [1.6, 16], [.05, 25]], 0, 0, 0, 'ardoise', '#fff', 4, true, .785); for (const f of [0, 1, 2, 3]) m.put(new Kit().box(1, 2, .1, 0, 11, 2.12, 'uni', '#14110e'), M(0, 0, 0, 0, f * 1.571)); k.put(m, M(x, y, z, 0, .4)); } return k.build(); }
 /** L'eau : vaguelettes calculées dans la carte graphique. */
@@ -51,7 +51,7 @@ class Stage {
   inset(right = 0, bottom = 0, left = 0) { this.ins = [right, bottom, left]; this.frame(); }
   frame() { const c = this.R.domElement, w = c.clientWidth, h = c.clientHeight, [r, b, l] = this.ins || [0, 0, 0]; if (r || b || l) this.cam.setViewOffset(w, h, (r - l) / 2, b / 2, w, h); else this.cam.clearViewOffset(); this.cam.updateProjectionMatrix(); }
   /** À appeler une fois par image, caméra déjà placée. */
-  clock(t) { time.value = t; windTick(t); this.cam.updateMatrixWorld(); this.troops?.view(this.cam, this.px); }
+  clock(t) { this.light?.pluie?.suit(this.cam, this.rig?.dist || 60); time.value = t; windTick(t); this.cam.updateMatrixWorld(); this.troops?.view(this.cam, this.px); }
   render() { this.R.render(this.scene, this.cam); }
   /** Le mur, la tour ou la porte sous le doigt (le plus proche), quelle que soit son orientation. */
   vise(ray) {
@@ -71,7 +71,7 @@ const total = o => Object.values(o).reduce((s, n) => s + n, 0);
 export class HomeScene extends Stage {
   /** ouvre(quoi) : appelé quand on touche la boulangerie, le donjon, le drapeau… */
   constructor(R, me, { show = false, ouvre = () => {} } = {}) {
-    super(R); this.light = daylight(this.scene, { span: 52 }); this.puffs = new Puffs(this.scene, 160); this.show = show; this.men = []; this.pris = null; this.placer = null;
+    super(R); this.light = daylight(this.scene, { span: 52, temps: show ? 'soir' : ['soir', 'midi', 'soir', 'aube', 'midi', 'soir', 'pluie', 'midi', 'brume'][Math.floor(Date.now() / 9e5) % 9] }); this.puffs = new Puffs(this.scene, 160); this.show = show; this.men = []; this.pris = null; this.placer = null;
     this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(.72, .95, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd35a', transparent: true, opacity: .95, depthWrite: false, toneMapped: false }), 400); this.rings.material.userData.own = true; this.rings.frustumCulled = false; this.rings.visible = false; this.scene.add(this.rings);
     this.rig = new Rig(this.cam, R.domElement, { orbit: true, lim: 32, dist: show ? 66 : 58, yaw: .5, pitch: .3, min: 9, max: 160, pmin: .06, y: 3.5, spin: show ? .04 : .02 }); this.rig.floor = (x, z) => hill(x, z) + this.T.relief(x, z) - 1.4; this.ouvre = ouvre; this.rig.tap = (x, y) => this.tap(x, y); this.set(me);
   }
@@ -230,7 +230,7 @@ export class MapScene extends Stage {
       const dome = new THREE.Mesh(new THREE.SphereGeometry(k.S * 1.75, 32, 16, 0, 6.2832, 0, 1.5708), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 } }, vertexShader: 'varying vec3 n,v,p;void main(){p=position;vec4 m=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;v=-m.xyz;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec3 n,v,p;uniform float t;void main(){float f=pow(1.-abs(dot(normalize(n),normalize(v))),2.4);float b=.10*smoothstep(.96,1.,sin(p.y*.55-t*1.6));gl_FragColor=vec4(1.,.86,.52,f*.6+b+.03);}' })); dome.material.userData.own = true; k.G.add(dome); it = { c: k, key, dome }; this.items.set(m.id, it); } it.m = m; }
     this.light.aim(cx, cz); this.borders();
   }
-  pick(sx, sy) { let best = null, bd = 70; for (const m of this.near) { const p = this.screen(m.x, 6, m.z), d = Math.hypot(p.x - sx, p.y - sy), r = Math.max(34, this.px * 22 / this.rig.dist / Math.min(2, devicePixelRatio)); if (p.ok && d < r && d < bd + r) { bd = d; best = m; } } this.select(best?.id); this.onPick(best); }
+  pick(sx, sy) { let best = null, bd = 70; for (const m of this.near || []) { const p = this.screen(m.x, 6, m.z), d = Math.hypot(p.x - sx, p.y - sy), r = Math.max(34, this.px * 22 / this.rig.dist / Math.min(2, devicePixelRatio)); if (p.ok && d < r && d < bd + r) { bd = d; best = m; } } this.select(best?.id); this.onPick(best); }
   update(dt, t) {
     this.rig.update(dt); if (this.dirty || Math.abs(this.rig.x - this.cx) > 70 || Math.abs(this.rig.z - this.cz) > 70) this.rebuild();
     this.light.tick(t); this.clock(t); const now = Date.now(); for (const it of this.items.values()) { it.dome.visible = it.m.shieldUntil > now && !it.m.npc; it.dome.material.uniforms.t.value = t; it.c.G.scale.y = it.m.npc && it.m.shieldUntil > now ? .5 : 1.18; }

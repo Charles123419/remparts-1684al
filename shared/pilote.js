@@ -1,8 +1,10 @@
 // Le sergent : il commande les soldats d'un joueur absent pendant un assaut commun.
 // Il donne de vrais ordres, enregistrés comme ceux des joueurs : il n'a donc pas besoin d'être déterministe.
+import { SALVE } from './sim.js';
 const CORPS = { belier: ['belier'], siege: ['canon', 'mortier'], sape: ['sapeur', 'grenadier'], pied: ['soldat', 'garde', 'tambour'], tir: ['mousquetaire', 'tireur'], cheval: ['cavalier', 'dragon'] };
 export function pilote(sim, own, memo) {
   const out = [], us = sim.units.filter(u => u.side === 'A' && u.own === own && u.alive && !u.gone); if (!us.length) return out;
+  const T = us.filter(u => u.d.shot === 'balle'); if (T.length > 2 && T.filter(u => u.foe).length > T.length * .6 && (sim.salves['A' + own] ?? -1e9) + SALVE < sim.tick) out.push({ k: 'salve', u: T.map(u => u.id) });
   const all = sim.units.reduce((n, u) => n + (u.side === 'A' && u.own === own), 0), open = !sim.shut(us[0]), but = (sim.G ? sim.gateFor(us[0]) : null) || sim.b[0], id = but.id, gate = but.alive;
   const give = (k, key, o) => { const u = us.filter(q => CORPS[k].includes(q.type)).map(q => q.id); if (!u.length || memo[k] === key) return; memo[k] = key; out.push({ ...o, u }); };
   if (us.length < all * .12 && all > 6) { for (const k in CORPS) give(k, 'fuite', { k: 'replier' }); return out; }

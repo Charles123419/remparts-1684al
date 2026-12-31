@@ -9,7 +9,7 @@ const gros = t => !!(UNITS[t].mount || UNITS[t].big);
 
 /** Le mur dont le chemin de ronde passe à cet endroit, ou null. */
 export function murSous(sim, x, z) {
-  let m = null, d = 1.5; for (const b of sim.b) if (b.kind === 'mur' && b.ux !== undefined) { const X = x - b.x, Z = z - b.z, l = Math.abs(X * b.ux + Z * b.uz), h = Math.abs(X * b.nx + Z * b.nz + 1.1); if (l <= b.hw + .2 && h < d) { d = h; m = b; } } return m;
+  let m = null, d = 1.5; for (const b of sim.b) if (b.kind === 'mur' && b.alive !== false && b.ux !== undefined) { const X = x - b.x, Z = z - b.z, l = Math.abs(X * b.ux + Z * b.uz), h = Math.abs(X * b.nx + Z * b.nz + 1.1); if (l <= b.hw + .2 && h < d) { d = h; m = b; } } return m;
 }
 /** Peut-on se tenir debout ici ? Renvoie 'dedans', 'dehors' ou null. */
 export function solLibre(sim, x, z) {
@@ -23,7 +23,7 @@ export function posteDe(sim, x, z) {
 /** Trouve n places libres autour d'un point. `mur` = en haut des remparts ; `pris` = places déjà occupées [[x, z], …]. */
 export function places(sim, t, n, x, z, mur, pris = []) {
   const L = [], e = mur ? (gros(t) ? 2.2 : 1.15) : gros(t) ? 2.7 : 1.45, out = [];
-  if (mur) for (const b of sim.b) { if (b.kind !== 'mur' || b.ux === undefined) continue; const k = Math.max(1, Math.floor(b.hw * 2 / .6)); for (let i = 0; i < k; i++) { const o = (i + .5) * b.hw * 2 / k - b.hw; L.push([b.x + b.ux * o - b.nx * 1.1, b.z + b.uz * o - b.nz * 1.1]); } }
+  if (mur) for (const b of sim.b) { if (b.kind !== 'mur' || b.alive === false || b.ux === undefined) continue; const k = Math.max(1, Math.floor(b.hw * 2 / .6)); for (let i = 0; i < k; i++) { const o = (i + .5) * b.hw * 2 / k - b.hw; L.push([b.x + b.ux * o - b.nx * 1.1, b.z + b.uz * o - b.nz * 1.1]); } }
   else { const G = sim.G, ou = solLibre(sim, x, z); if (!ou) return out; for (const k of G.autour(x, z, 15)) { const X = G.x(k), Z = G.z(k); if (solLibre(sim, X, Z) === ou) L.push([X, Z]); } }
   L.sort((a, b) => loin(a[0], a[1], x, z) - loin(b[0], b[1], x, z) || a[0] - b[0] || a[1] - b[1]);
   for (const p of L) { if (out.length >= n) break; if (pris.every(q => loin(p[0], p[1], q[0], q[1]) >= e * .85) && out.every(q => loin(p[0], p[1], q[0], q[1]) >= e)) out.push([Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]); }

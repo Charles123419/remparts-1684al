@@ -13,10 +13,11 @@ export function noise(x, y, wrap = 0) {
 export const fbm = (x, y, o = 4, wrap = 0) => { let s = 0, a = .5; for (let i = 0; i < o; i++) { s += a * noise(x, y, wrap); x *= 2; y *= 2; wrap *= 2; a *= .5; } return s; };
 
 // ---------- Images : pierre, bois, toits, sols, ciel, arbres (préparées dans atelier/) ----------
+if (window.REMPARTS_SEUL) THREE.DefaultLoadingManager.setURLModifier(window.REMPARTS_SEUL);
 export let R3 = null; export const setRenderer = r => { R3 = r; };
 export const time = { value: 0 };
 /** Fichier de formes. La démo solo le range en texte (base64), car son hébergeur ne sert pas toujours les .bin. */
-export async function forme(n) { const ok = r => { if (!r.ok) throw new Error('fichier manquant : ' + n); return r; }; if (!window.REMPARTS_DEMO) return ok(await fetch(`art/${n}.bin`)).arrayBuffer(); const b = atob((await ok(await fetch(`art/${n}.b64.json`)).json()).b64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+export async function forme(n) { const ok = r => { if (!r.ok) throw new Error('fichier manquant : ' + n); return r; }; if (!window.REMPARTS_DEMO || window.REMPARTS_SEUL) return ok(await fetch(`art/${n}.bin`)).arrayBuffer(); const b = atob((await ok(await fetch(`art/${n}.b64.json`)).json()).b64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
 const ART = {}; let loading = null;
 export function loadDecor(on = () => {}) {
   return loading ??= (async () => {
@@ -103,21 +104,41 @@ export function dispose(o) { o.traverse(c => { if (!c.userData.garde) c.geometry
 
 // ---------- Ciel et lumière d'une fin d'après-midi ----------
 export const SUN = new THREE.Vector3(-.62, .52, .6).normalize(), HAZE = new THREE.Color().setRGB(.56, .60, .60);
-const skyMat = () => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ciel: { value: ART.ciel }, dec: { value: .601 - Math.atan2(SUN.z, SUN.x) / 6.28318 }, haze: { value: HAZE }, env: { value: 0 } },
+const skyMat = () => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ciel: { value: ART.ciel }, dec: { value: .601 - Math.atan2(SUN.z, SUN.x) / 6.28318 }, haze: { value: HAZE }, env: { value: 0 }, teinte: { value: new THREE.Color(1, 1, 1) }, gris: { value: 0 } },
   vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `varying vec3 d;uniform sampler2D ciel;uniform float dec,env;uniform vec3 haze;void main(){vec3 v=normalize(d);float h=asin(clamp(v.y,-1.,1.))/1.5708;vec3 c=texture2D(ciel,vec2(atan(v.z,v.x)/6.28318+dec,max(h*.93+.07,.07))).rgb;c=mix(haze,c,smoothstep(-.01,.13,h));if(env>.5&&v.y<0.)c=mix(haze*.7,vec3(.13,.125,.065),smoothstep(0.,.25,-v.y));gl_FragColor=vec4(c*mix(1.,1.15,env),1.);
+  fragmentShader: `varying vec3 d;uniform sampler2D ciel;uniform float dec,env,gris;uniform vec3 haze,teinte;void main(){vec3 v=normalize(d);float h=asin(clamp(v.y,-1.,1.))/1.5708;vec3 c=texture2D(ciel,vec2(atan(v.z,v.x)/6.28318+dec,max(h*.93+.07,.07))).rgb;c=mix(c,vec3(dot(c,vec3(.3,.5,.2)))*vec3(.62,.66,.7),gris)*teinte;c=mix(haze,c,smoothstep(-.01,.13+gris*.12,h));if(env>.5&&v.y<0.)c=mix(haze*.7,vec3(.13,.125,.065),smoothstep(0.,.25,-v.y));gl_FragColor=vec4(c*mix(1.,1.15,env),1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }` });
 let envTex = null;
 export function environment() { if (envTex || !R3) return envTex; const s = new THREE.Scene(), m = skyMat(); m.uniforms.env.value = 1; const o = new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), m); s.add(o); const p = new THREE.PMREMGenerator(R3), t = R3.toneMapping; R3.toneMapping = THREE.NoToneMapping; envTex = p.fromScene(s, 0, .1, 100).texture; R3.toneMapping = t; o.geometry.dispose(); m.dispose(); return envTex; }
-export function daylight(scene, { far = 260, span = 55, size = MOBILE ? 1536 : 3072, fog = [90, 420] } = {}) {
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(Math.min(900, far * 3), 40, 20), skyMat()); sky.material.userData.own = true; sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
-  scene.fog = new THREE.Fog(HAZE, ...fog); scene.environment = environment(); scene.environmentIntensity = .95;
-  const sun = new THREE.DirectionalLight('#ffe3bd', 4.4); sun.castShadow = true; sun.shadow.mapSize.set(size, size); sun.shadow.bias = -.0005; sun.shadow.normalBias = .045; sun.shadow.radius = 1.6;
+/** Le temps qu'il fait : [soleil, force, brume, ciel, gris, lumière d'ambiance, début et fin du brouillard, pluie] */
+export const TEMPS = {
+  soir: ['#ffe3bd', 4.4, [.56, .60, .60], [1, 1, 1], 0, .95, 1, 1, 0],
+  aube: ['#ffc794', 3.5, [.66, .55, .49], [1.12, .9, .8], 0, .84, .6, .8, 0],
+  midi: ['#fff6e6', 5, [.55, .65, .73], [.93, 1.02, 1.1], 0, 1.05, 1.15, 1.2, 0],
+  brume: ['#ffeccf', 2.5, [.63, .63, .60], [1, .97, .92], .55, .95, .3, .5, 0],
+  pluie: ['#cfd9e6', 1.7, [.40, .43, .46], [.74, .79, .86], .92, .82, .45, .68, 1]
+};
+/** Chaque bataille a son temps, tiré de son numéro : tout le monde voit le même. */
+export const tempsDe = n => ['soir', 'midi', 'aube', 'soir', 'pluie', 'midi', 'brume', 'soir', 'aube', 'pluie', 'midi'][Math.abs(Math.floor(n)) % 11];
+class Pluie {
+  constructor(scene, n = MOBILE ? 900 : 2200) {
+    const p = new Float32Array(n * 6), b = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const x = Math.random(), y = Math.random(), z = Math.random(); p.set([x, y, z, x, y, z], i * 6); b[i * 2 + 1] = 1; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('bout', new THREE.BufferAttribute(b, 1));
+    this.m = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: time, c: { value: new THREE.Vector3() }, L: { value: 60 } }, vertexShader: 'attribute float bout;uniform float t,L;uniform vec3 c;varying float a;void main(){vec3 v=vec3(.09,-1.,.05),p=position*L+v*t*L*.55*(.85+position.x*.3);p=c+mod(p-c,L)-L*.5;p+=v*bout*L*.016;vec4 q=modelViewMatrix*vec4(p,1.);a=smoothstep(1.5,7.,-q.z)*.5*(1.-bout*.6);gl_Position=projectionMatrix*q;}', fragmentShader: 'varying float a;void main(){gl_FragColor=vec4(.78,.84,.9,a);}' })); this.m.material.userData.own = true; this.m.frustumCulled = false; this.m.renderOrder = 6; scene.add(this.m);
+  }
+  suit(cam, dist) { const u = this.m.material.uniforms; u.L.value = Math.max(28, Math.min(95, dist * 1.05)); u.c.value.copy(cam.position).addScaledVector(cam.getWorldDirection(new THREE.Vector3()), u.L.value * .45); }
+}
+export function daylight(scene, { far = 260, span = 55, size = MOBILE ? 1536 : 3072, fog = [90, 420], temps = 'soir' } = {}) {
+  const [cs, fs, hz, ci, gris, amb, f0, f1, eau] = TEMPS[temps], brume = new THREE.Color().setRGB(...hz), base = brume.clone(), nuit = new THREE.Color().setRGB(.20, .17, .21), or = new THREE.Color('#ff8f4d'), clair = new THREE.Color(cs); fog = [fog[0] * f0, fog[1] * f1];
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(Math.min(900, far * 3), 40, 20), skyMat()); sky.material.userData.own = true; sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky); const U = sky.material.uniforms; U.haze.value = brume; U.gris.value = gris; U.teinte.value.setRGB(...ci); const pluie = eau ? new Pluie(scene) : null;
+  scene.fog = new THREE.Fog(brume, ...fog); scene.fog.color = brume; scene.environment = environment(); scene.environmentIntensity = amb;
+  const sun = new THREE.DirectionalLight(cs, fs); sun.castShadow = true; sun.shadow.mapSize.set(size, size); sun.shadow.bias = -.0005; sun.shadow.normalBias = .045; sun.shadow.radius = 1.6;
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 300 }); scene.add(sun, sun.target);
   const px = span * 2 / size, aim = (x, z, y = 0) => { x = Math.round(x / px / 8) * px * 8; z = Math.round(z / px / 8) * px * 8; sun.target.position.set(x, y, z); sun.position.copy(SUN).multiplyScalar(140).add(sun.target.position); sky.position.set(x, 0, z); }; aim(0, 0);
-  return { sun, sky, aim, tick: t => { time.value = t; } };
+  /** k de 0 à 1 : le soir tombe. */
+  const heure = k => { const q = k * k * (3 - 2 * k); sun.color.copy(clair).lerp(or, gris > .8 ? q * .2 : q * .8); sun.intensity = fs * (1 - .62 * q); scene.environmentIntensity = amb * (1 - .5 * q); brume.copy(base).lerp(nuit, q * .75); U.teinte.value.setRGB(ci[0] * (1 - .42 * q), ci[1] * (1 - .6 * q), ci[2] * (1 - .55 * q)); };
+  return { sun, sky, aim, heure, pluie, temps, tick: t => { time.value = t; } };
 }
 
 // ---------- Sol : herbe, terre et pavés mélangés selon la couleur des sommets (r = sécheresse, g = terre, b = pavés ou roche) ----------
@@ -163,11 +184,15 @@ export function grasses(list) {
 export class Puffs {
   constructor(scene, n = MOBILE ? 500 : 900) {
     this.n = n; this.i = 0; this.L = Array.from({ length: n }, () => ({ life: 0 }));
-    const g = new THREE.BufferGeometry(); this.pos = new Float32Array(n * 3); this.dat = new Float32Array(n * 2); this.col = new Float32Array(n * 3);
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('dat', new THREE.BufferAttribute(this.dat, 2)); g.setAttribute('col', new THREE.BufferAttribute(this.col, 3));
+    const g = new THREE.BufferGeometry(); this.pos = new Float32Array(n * 3); this.dat = new Float32Array(n * 2); this.col = new Float32Array(n * 3); const gr = new Float32Array(n); for (let i = 0; i < n; i++) gr[i] = (i * .6180339) % 1;
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('dat', new THREE.BufferAttribute(this.dat, 2)); g.setAttribute('col', new THREE.BufferAttribute(this.col, 3)); g.setAttribute('gr', new THREE.BufferAttribute(gr, 1));
     this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { h: { value: 800 } },
-      vertexShader: 'attribute vec2 dat;attribute vec3 col;varying vec3 c;varying float a;uniform float h;void main(){c=col;a=dat.y;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=dat.x*h/-p.z;gl_Position=projectionMatrix*p;}',
-      fragmentShader: 'varying vec3 c;varying float a;void main(){float d=length(gl_PointCoord-.5)*2.;if(d>1.||a<=0.)discard;gl_FragColor=vec4(c,a*pow(1.-d,.8));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
+      vertexShader: 'attribute vec2 dat;attribute vec3 col;attribute float gr;varying vec3 c;varying float a,s;uniform float h;void main(){c=col;a=dat.y;s=gr;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=dat.x*h/-p.z;gl_Position=projectionMatrix*p;}',
+      fragmentShader: `varying vec3 c;varying float a,s;
+      float ha(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*97.);}float no(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ha(i),ha(i+vec2(1,0)),f.x),mix(ha(i+vec2(0,1)),ha(i+vec2(1,1)),f.x),f.y);}
+      void main(){vec2 q=gl_PointCoord-.5;float d=length(q)*2.;if(d>1.||a<=0.)discard;float g=s*6.28,cg=cos(g),sg=sin(g);vec2 r=mat2(cg,sg,-sg,cg)*q*4.2+s*61.;float n=no(r)*.6+no(r*2.3+7.)*.4,m=1.-smoothstep(.12,1.,d+(n-.5)*.95);if(m<=.003)discard;float l=.84+.3*(n-.5)-(q.x*-.35+q.y*.55)*.42;gl_FragColor=vec4(c*mix(1.,l,min(1.,(1.-a)*2.5)),a*m*1.05);\n#include <tonemapping_fragment>\n
+#include <colorspace_fragment>
+}` }));
     this.mesh.material.userData.own = true; this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; scene.add(this.mesh);
   }
   add(x, y, z, o = {}) { const p = this.L[this.i = (this.i + 1) % this.n]; Object.assign(p, { x, y, z, vx: 0, vy: 0, vz: 0, g: 0, drag: 1, r: .5, grow: 1, a: .7, c: '#dcd6cb', t: 0, life: 1 }, o); p.rgb = _c.set(p.c).toArray(); }
@@ -186,7 +211,7 @@ export class Rig {
     this.P = new Map(); this.ac = new AbortController(); const on = (t, f, e = el) => e.addEventListener(t, f, { signal: this.ac.signal, passive: false });
     this.g = { x: this.x, z: this.z, dist: this.dist, yaw: this.yaw, pitch: this.pitch };
     on('contextmenu', e => e.preventDefault());
-    on('pointerdown', e => { try { el.setPointerCapture(e.pointerId); } catch {} this.P.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.spin = 0; if (this.P.size === 1) { this.moved = 0; this.sx = e.clientX; this.sy = e.clientY; this.btn = e.button; } else this.moved = 99; if (this.dess) { this.dess = false; this.trait?.annule(); } else if (this.trait && this.P.size === 1 && e.button === 0 && !e.altKey && (this.trait.prend?.(e.clientX, e.clientY) ?? true)) { this.dess = true; this.trait.down(e.clientX, e.clientY); } });
+    on('pointerdown', e => { try { el.setPointerCapture(e.pointerId); } catch {} this.P.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.spin = 0; if (this.P.size === 1) { this.moved = 0; this.lent = 0; this.sx = e.clientX; this.sy = e.clientY; this.btn = e.button; } else this.moved = 99; if (this.dess) { this.dess = false; this.trait?.annule(); } else if (this.trait && this.P.size === 1 && e.button === 0 && !e.altKey && (this.trait.prend?.(e.clientX, e.clientY) ?? true)) { this.dess = true; this.trait.down(e.clientX, e.clientY); } });
     on('pointermove', e => {
       const p = this.P.get(e.pointerId); if (!p) return; if (this.dess) { p.x = e.clientX; p.y = e.clientY; return this.trait?.move(e.clientX, e.clientY); } const dx = e.clientX - p.x, dy = e.clientY - p.y, g = this.g;
       if (this.P.size === 2) { const o = [...this.P.entries()].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); g.dist *= a / Math.max(b, 1); let r = Math.atan2(e.clientY - o.y, e.clientX - o.x) - Math.atan2(p.y - o.y, p.x - o.x); if (r > 3) r -= 6.283; if (r < -3) r += 6.283; g.yaw += r; this.pan(dx / 2, dy / 2); }
@@ -195,7 +220,7 @@ export class Rig {
     });
     const up = e => { if (!this.P.delete(e.pointerId)) return; if (this.dess) { this.dess = false; return e.type === 'pointerup' ? this.trait?.up(e.clientX, e.clientY) : this.trait?.annule(); } if (!this.P.size && this.moved <= 8 && e.type === 'pointerup') this.tap?.(e.clientX, e.clientY, this.btn); };
     on('pointerup', up); on('pointercancel', up);
-    on('wheel', e => { e.preventDefault(); this.g.dist *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022); this.clamp(); });
+    on('wheel', e => { e.preventDefault(); this.lent = 0; this.g.dist *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022); this.clamp(); });
     this.keys = {}; on('keydown', e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) this.keys[e.code] = 1; }, window); on('keyup', e => { delete this.keys[e.code]; }, window); on('blur', () => { this.keys = {}; }, window);
     this.apply();
   }
@@ -205,7 +230,7 @@ export class Rig {
   update(dt) {
     const K = this.keys, v = 60 * 14 * dt; if (!this.orbit) { const dx = (K.ArrowLeft || K.KeyQ || K.KeyA ? 1 : 0) - (K.ArrowRight || K.KeyD ? 1 : 0), dy = (K.ArrowUp || K.KeyZ || K.KeyW ? 1 : 0) - (K.ArrowDown || K.KeyS ? 1 : 0); if (dx || dy) { this.pan(dx * v, dy * v); this.clamp(); } }
     if (this.spin && !this.P.size) this.g.yaw += this.spin * dt;
-    const k = 1 - Math.exp(-dt * 11); for (const a of ['x', 'z', 'dist', 'yaw', 'pitch']) this[a] += (this.g[a] - this[a]) * k; this.apply();
+    if (this.lent > 0) this.lent -= dt; const k = 1 - Math.exp(-dt * (this.lent > 0 ? 1.7 : 11)); for (const a of ['x', 'z', 'dist', 'yaw', 'pitch']) this[a] += (this.g[a] - this[a]) * k; this.apply();
   }
   apply() { const c = this.cam, d = this.dist, h = Math.cos(this.pitch) * d; c.position.set(this.x + Math.sin(this.yaw) * h, this.y + Math.sin(this.pitch) * d, this.z + Math.cos(this.yaw) * h); if (this.floor) c.position.y = Math.max(c.position.y, this.floor(c.position.x, c.position.z) + 3); c.lookAt(this.x, this.y, this.z); }
   free() { this.ac.abort(); }

@@ -82,3 +82,8 @@ test('des soldats libérés rejoignent le vainqueur d’un fort de brigands, san
   const w = world(), g = w.g, n = Object.values(g.p).find(p => p.npc && p.castle === 1); w.a.four = 9; w.a.echelles = 2; w.a.army = { soldat: 12, mousquetaire: 7, tambour: 1 }; n.defense = { rempart: {}, porte: {}, donjon: {} }; g.setDefense(w.a.id, {}); const b = g.startAttack(w.a.id, n.id, [{ side: 'sud', n: { soldat: 12, mousquetaire: 7, tambour: 1 }, e: 2 }]), r = g.orders(w.a.id, b.id, [{ t: 0, k: 'entrer', u: Array.from({ length: 20 }, (_, i) => i) }], true).res;
   assert.equal(r.win, true); assert.ok(r.join > 0 && r.join <= 4); assert.ok(count(w.a.army) <= CASTLES[1].cap); assert.equal(count(w.a.army), 20 - count(r.A.dead) + r.join);
 });
+test('une demande piégée (« __proto__ ») n’abîme rien', async () => {
+  const { actions } = await import('../shared/actions.js'), g = new Game({ now: () => 1e12 }), a = g.addPlayer('Alice'), A = actions(g); a.pts = 500;
+  for (const id of ['__proto__', 'constructor', 'toString']) for (const k in A) if (k !== 'sortie') { try { A[k](a.id, { id, type: id, k: id, role: id, n: 1, on: true, ok: true, groups: [{ side: 'sud', n: { soldat: 1 } }], list: [] }); } catch (e) { assert.equal(e.constructor.name, 'GameError', `${k} ${id} : ${e.message}`); } }
+  for (const k in {}) assert.fail('Object.prototype abîmé : ' + k);
+});

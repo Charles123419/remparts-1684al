@@ -138,3 +138,5 @@ body[data-vue=carte] #guide{top:auto;bottom:calc(98px + var(--b))}body[data-vue=
 @keyframes cri{from{opacity:0;transform:translate(-50%,10px)}}
 @media(max-width:700px){.b-cri{padding:10px 14px;bottom:calc(152px + var(--b))}.b-cri p{font-size:20px}.b-cri canvas{width:96px;height:120px}}
 @media(prefers-reduced-motion:reduce){.b-cri{animation:none}}
+.ord.feu{background:#a8480f}.ord.feu:disabled{opacity:.55}.heros{display:flex;gap:12px;align-items:center}.heros canvas{width:72px;height:90px;flex:none}.heros b{display:block;font:24px/1.1 Fell,serif;color:#ffd24a}
+#menace.feu{background:#c92338;box-shadow:0 0 0 3px #ffd24a;animation:alarme 1s ease-in-out infinite alternate}@keyframes alarme{to{box-shadow:0 0 0 6px #ffd24a66}}@media(prefers-reduced-motion:reduce){#menace.feu{animation:none}}
