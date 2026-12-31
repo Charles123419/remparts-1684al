@@ -46,3 +46,15 @@ test('tout est gardé après un redémarrage', async () => {
     s = await boot(o); const b = client(s), r = await b('connexion', { name: n, pass: 'secret12' }); assert.equal(r.me.pts, 47); assert.equal(r.me.army.cavalier, 2); assert.equal((await b('moi', {}, { cookie: a.cookie() })).me.id, id, 'la session tient aussi'); await s.stop();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+test('sans direct, la relève apporte les nouvelles une seule fois', async () => {
+  const s = await boot({ file: ':memory:' }); try {
+    const a = client(s), b = client(s), A = (await a('inscription', { name: 'Ana', pass: 'secret12' })).me, B = (await b('inscription', { name: 'Ben', pass: 'secret12' })).me; s.game.p[B.id].shieldUntil = 0;
+    assert.equal((await client(s)('suite', {})).code, 401);
+    const { f, m } = await b('suite', { f: '', n: 0 }); assert.ok(f); assert.deepEqual(m, []); assert.ok(s.game.online(B.id)); assert.ok(!s.game.online(A.id));
+    assert.notEqual((await a('suite', { f, n: 0 })).f, f, 'on ne lit pas le canal d’un autre');
+    const lu = []; let n = 0; await a('defense', { defense: {} }); const p = b('suite', { f, n }); await a('attaquer', { id: B.id, groups: [{ side: 'sud', n: { soldat: 4 } }] });
+    let r = await p; for (let i = 0; i < 6 && !/Ana attaque/.test(JSON.stringify(lu)); i++) { for (const [k, x] of r.m) { assert.ok(k > n); n = k; lu.push(x); } if (!/Ana attaque/.test(JSON.stringify(lu))) r = await b('suite', { f, n }); }
+    assert.equal(lu.filter(x => /Ana attaque/.test(x.msg || '')).length, 1);
+    assert.equal((await fetch(s.url + '/partage')).status, 404, 'page de partage absente d’un vrai hébergement');
+  } finally { await s.stop(); }
+});

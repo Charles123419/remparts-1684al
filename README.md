@@ -3,6 +3,13 @@
 Un jeu de stratégie en 3D : tu fais des pompes, la caméra les compte, et elles paient ton armée et ton château.
 Tous les joueurs sont sur la même carte et peuvent s'attaquer.
 
+## Jouer entre amis depuis son ordinateur
+
+`node scripts/build-maison.mjs` fabrique `dist-maison/`, un dossier prêt à zipper pour Windows et Mac.
+On double-clique sur « JOUER » : le jeu démarre sur l'ordinateur, et un tunnel Cloudflare gratuit lui donne une adresse `https://…trycloudflare.com` à envoyer aux amis.
+Le jeu marche tant que la fenêtre est ouverte ; les comptes sont dans `jeu/data`. L'adresse change à chaque lancement.
+Ce tunnel ne transmet pas le direct (SSE) : `public/js/api.js` bascule alors sur `/api/suite`.
+
 ## Essayer sur ton ordinateur
 
 Il faut [Node.js](https://nodejs.org) 22.13 ou plus récent.

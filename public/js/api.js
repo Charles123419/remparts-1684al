@@ -7,8 +7,22 @@ class Online {
     let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' }); } catch { throw Object.assign(new Error('Pas de connexion au serveur.'), { net: true }); }
     const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Le serveur ne répond pas bien.'), { status: r.status, net: r.status >= 500 }); return j;
   }
-  listen(on) { this.es?.close(); this.es = new EventSource('/api/direct'); let first = true; this.es.onmessage = e => on(JSON.parse(e.data)); this.es.onopen = () => { if (!first) { on({ t: 'carte', again: true }); on({ t: 'clan' }); } on({ t: 'ouvert' }); first = false; }; }
-  stop() { this.es?.close(); }
+  listen(on) {
+    this.stop(); const moi = this.flux = {}; let first = true, es;
+    const ouvert = () => { if (!first) { on({ t: 'carte', again: true }); on({ t: 'clan' }); } on({ t: 'ouvert' }); first = false; };
+    // Certains réseaux gardent les messages du direct pour eux : sans « bonjour » au bout de 5 secondes, on passe à la relève.
+    const w = setTimeout(() => { es.close(); this.releve(moi, on, ouvert); }, 5000);
+    es = this.es = new EventSource('/api/direct'); es.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'bonjour') { clearTimeout(w); ouvert(); } else on(m); }; moi.fin = () => { clearTimeout(w); es.close(); };
+  }
+  /** Demande les nouvelles en boucle : chaque réponse arrive dès qu'il se passe quelque chose. */
+  async releve(moi, on, ouvert) {
+    let f = '', n = 0;
+    while (this.flux === moi) try {
+      const r = await this.call('suite', { f, n }); if (this.flux !== moi) return; if (r.f !== f) { f = r.f; n = 0; ouvert(); }
+      for (const [k, m] of r.m) if (k > n) { n = k; try { on(m); } catch (e) { console.error(e); } }
+    } catch (e) { if (e.status === 401) return; await new Promise(q => setTimeout(q, 2000)); }
+  }
+  stop() { this.flux?.fin(); this.flux = null; }
 }
 class Solo {
   async init() {

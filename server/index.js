@@ -23,8 +23,23 @@ export async function createServer(opts = {}) {
   const store = await openStore(opts), data = await store.readAll();
   const accounts = {}, tokens = {}, streams = new Map();
   for (const [k, v] of Object.entries(data)) { if (k.startsWith('a:')) accounts[k.slice(2)] = v; if (k.startsWith('s:')) tokens[k.slice(2)] = v; }
-  const push = (res, m) => res.write(`data: ${JSON.stringify(m)}\n\n`);
-  const emit = (who, m) => { for (const [id, set] of streams) if (who === null || who === id) for (const r of set) push(r, m); };
+  // Chaque page ouverte reçoit les nouvelles par un « canal » : le direct (SSE), ou la relève quand le réseau bloque le direct.
+  const entre = (id, c) => { if (!streams.has(id)) streams.set(id, new Set()); streams.get(id).add(c); };
+  const quit = (id, c) => { const s = streams.get(id); s?.delete(c); if (s && !s.size) { streams.delete(id); seen.set(id, Date.now()); } };
+  const releves = new Map();
+  const releve = (id, b, res) => new Promise(ok => {
+    let c = releves.get(String(b.f));
+    if (!c || c.id !== id) {
+      const mine = [...releves.values()].filter(x => x.id === id); if (mine.length >= 6) mine[0].fin();
+      c = { id, f: randomBytes(12).toString('base64url'), q: [], n: 0, attend: null, mort: null, send(m) { this.q.push([++this.n, m]); if (this.q.length > 400) this.q.shift(); this.rend(); }, beat() {},
+        rend() { const a = this.attend; if (!a) return; this.attend = null; clearTimeout(a.t); this.veille(); a.ok({ f: this.f, m: this.q.slice() }); },
+        veille() { clearTimeout(this.mort); this.mort = setTimeout(() => this.fin(), 12e3); this.mort.unref(); }, fin() { clearTimeout(this.mort); this.rend(); clearTimeout(this.mort); releves.delete(this.f); quit(id, this); }, end() { this.fin(); } };
+      releves.set(c.f, c); entre(id, c); c.veille(); return ok({ f: c.f, m: [] });
+    }
+    c.rend(); const vu = +b.n || 0; c.q = c.q.filter(x => x[0] > vu); clearTimeout(c.mort); c.attend = { ok, t: setTimeout(() => c.rend(), 20e3) }; if (c.q.length) return c.rend();
+    const a = c.attend; res.on('close', () => { if (c.attend === a) { c.attend = null; clearTimeout(a.t); c.veille(); } });
+  });
+  const emit = (who, m) => { for (const [id, set] of streams) if (who === null || who === id) for (const r of set) r.send(m); };
   const game = new Game({ data, save: store.save, emit, now: opts.now, bots: opts.bots ?? (process.env.BOTS === '0' ? null : process.env.NODE_TEST_CONTEXT ? null : {}) });
   // Un joueur est « là » si sa page est ouverte ; on patiente 8 secondes en cas de petite coupure.
   const seen = new Map(); game.online = id => streams.has(id) || Date.now() - (seen.get(id) || 0) < 8000;
@@ -69,12 +84,15 @@ export async function createServer(opts = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'same-origin');
     const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
     try {
-      if (path === '/sante') return json(200, { ok: true });
+      if (path === '/sante') return json(200, { ok: true, jeu: 'remparts-1684' });
+      // La page « lien pour tes amis » du jeu lancé à la maison : visible seulement sur l'ordinateur qui l'héberge.
+      if (opts.partage && /^\/partage(\.json)?$/.test(path) && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) {
+        if (path.endsWith('.json')) return json(200, opts.partage.etat()); res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' }); return res.end(opts.partage.page);
+      }
       if (path === '/api/direct' && req.method === 'GET') {
         const u = who(req); if (!u) return json(401, { error: 'Connecte-toi.' });
-        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.write(': ok\n\n');
-        if (!streams.has(u.id)) streams.set(u.id, new Set()); streams.get(u.id).add(res);
-        req.on('close', () => { const s = streams.get(u.id); s?.delete(res); if (!s?.size) { streams.delete(u.id); seen.set(u.id, Date.now()); } }); return;
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); const c = { send: m => res.write(`data: ${JSON.stringify(m)}\n\n`), beat: () => res.write(': .\n\n'), end: () => res.end() };
+        c.send({ t: 'bonjour' }); entre(u.id, c); req.on('close', () => quit(u.id, c)); return;
       }
       if (path.startsWith('/api/')) {
         const name = path.slice(5); if (req.method !== 'POST') return json(405, { error: 'POST attendu.' });
@@ -84,6 +102,7 @@ export async function createServer(opts = {}) {
         if (Object.hasOwn(open, name)) return json(200, await open[name](b, req, res));
         const u = who(req); if (!u) return json(401, { error: 'Connecte-toi.' });
         if (name === 'sortie') { delete tokens[u.h]; store.save('s:' + u.h, null); res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0'); return json(200, { ok: true }); }
+        if (name === 'suite') return json(200, await releve(u.id, b, res));
         if (!Object.hasOwn(api, name)) return json(404, { error: 'Action inconnue.' });
         return json(200, api[name](u.id, b));
       }
@@ -95,10 +114,10 @@ export async function createServer(opts = {}) {
       console.error(e); json(500, { error: 'Oups, erreur du serveur.' });
     }
   });
-  const beat = setInterval(() => { game.sweep(); for (const s of streams.values()) for (const r of s) r.write(': .\n\n'); if (tries.size > 5000) tries.clear(); }, 25e3); beat.unref();
+  const beat = setInterval(() => { game.sweep(); for (const s of streams.values()) for (const r of s) r.beat(); if (tries.size > 5000) tries.clear(); }, 25e3); beat.unref();
   // Le cœur des batailles en direct : dix battements par seconde.
   const pulse = setInterval(() => { try { game.tick(); } catch (e) { console.error(e); } }, 100); pulse.unref();
-  return { server, game, store, async stop() { clearInterval(beat); clearInterval(pulse); for (const s of streams.values()) for (const r of s) r.end(); server.closeAllConnections(); await new Promise(r => server.close(r)); await store.close(); } };
+  return { server, game, store, async stop() { clearInterval(beat); clearInterval(pulse); for (const s of [...streams.values()]) for (const r of [...s]) r.end(); server.closeAllConnections(); await new Promise(r => server.close(r)); await store.close(); } };
 }
 const decodeURIComponentSafe = s => { try { return decodeURIComponent(s); } catch { return '/'; } };
 
