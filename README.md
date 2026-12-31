@@ -64,6 +64,13 @@ Un château fermé ne s'ouvre pas à la main. Il faut :
 Sans rien de tout cela, le soldat le plus gradé du front prévient son joueur à l'écran et l'armée recule à l'abri. L'écran de préparation avertit aussi avant le départ.
 Les échelles se gardent d'une bataille à l'autre, sauf si toute l'armée tombe. Les batailles commencées avant cette règle (`setup.v < 5`) se terminent avec l'ancienne.
 
+### Placer ses soldats
+
+On touche un soldat, on choisit combien partent avec lui (du même genre, les plus proches d'abord), puis on touche l'endroit où ils doivent aller.
+
+- **En bataille** : ils quittent leur bataillon le temps d'un ordre ; tous les boutons (Entrer, Tenir, Grimper…) ne valent alors que pour eux. Pour tout le bataillon, on touche sa carte.
+- **Dans son château** : la cour, le haut d'un mur, ou jusqu'à 12 m devant ses murs. Les positions sont gardées (`defense.pos`) et servent à la prochaine attaque. Un soldat placé défend : il ne part plus à l'attaque.
+
 ### Construire son château
 
 Dans **Château**, chaque amélioration (niveau, murs, tours, taille, porte, fossé, boulangerie) tient sur une ligne : on touche, on voit le résultat en 3D avec le prix, puis on construit. Sept missions guident les nouveaux joueurs.

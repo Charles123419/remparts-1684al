@@ -6,7 +6,8 @@ import { Troops, team } from './soldiers3d.js';
 import { EAU } from './plan3d.js';
 import { windTick, flagCanvas } from './flag.js';
 import { Sim } from '../shared/sim.js';
-import { TYPES, TINTS, defenders, post } from '../shared/rules.js';
+import { murSous } from '../shared/placer.js';
+import { TYPES, UNITS, TINTS, defenders, post } from '../shared/rules.js';
 import { DECOS } from '../shared/plan.js';
 import { RANGS } from '../shared/seigneurs.js';
 import { sfx } from './audio.js';
@@ -52,6 +53,14 @@ class Stage {
   /** À appeler une fois par image, caméra déjà placée. */
   clock(t) { time.value = t; windTick(t); this.cam.updateMatrixWorld(); this.troops?.view(this.cam, this.px); }
   render() { this.R.render(this.scene, this.cam); }
+  /** Le mur, la tour ou la porte sous le doigt (le plus proche), quelle que soit son orientation. */
+  vise(ray) {
+    let hit = null, hd = Infinity; const o = ray.origin, d = ray.direction;
+    for (const b of this.sim.b) { const p = this.castle.parts[b.id]; if (!p || !b.alive) continue; const t = b.kind === 'tour', nx = t ? 0 : b.nx, nz = t ? 1 : b.nz, ox = o.x - b.x, oz = o.z - b.z; let a = 0, z = Infinity;
+      for (const [q, v, lo, hi] of [[ox * nz - oz * nx, d.x * nz - d.z * nx, t ? -2.4 : -b.hw, t ? 2.4 : b.hw], [ox * nx + oz * nz, d.x * nx + d.z * nz, t ? -2.4 : -1.7, t ? 2.4 : 1], [o.y, d.y, 0, p.h]]) { if (Math.abs(v) < 1e-9) { if (q < lo || q > hi) z = -1; continue; } const m = (lo - q) / v, n = (hi - q) / v; a = Math.max(a, Math.min(m, n)); z = Math.min(z, Math.max(m, n)); }
+      if (a < z && a < hd) { hd = a; hit = b.id; } }
+    this.viseT = hd; return hit;
+  }
   screen(x, y, z, v = this._v ??= new THREE.Vector3()) { v.set(x, y, z).project(this.cam); const c = this.R.domElement; return { x: (v.x * .5 + .5) * c.clientWidth, y: (-v.y * .5 + .5) * c.clientHeight, ok: v.z < 1 }; }
   free() { this.rig?.free(); this.troops?.free(); this.castle?.free(); dispose(this.scene); }
 }
@@ -62,7 +71,8 @@ const total = o => Object.values(o).reduce((s, n) => s + n, 0);
 export class HomeScene extends Stage {
   /** ouvre(quoi) : appelé quand on touche la boulangerie, le donjon, le drapeau… */
   constructor(R, me, { show = false, ouvre = () => {} } = {}) {
-    super(R); this.light = daylight(this.scene, { span: 52 }); this.puffs = new Puffs(this.scene, 160); this.show = show;
+    super(R); this.light = daylight(this.scene, { span: 52 }); this.puffs = new Puffs(this.scene, 160); this.show = show; this.men = []; this.pris = null; this.placer = null;
+    this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(.72, .95, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd35a', transparent: true, opacity: .95, depthWrite: false, toneMapped: false }), 400); this.rings.material.userData.own = true; this.rings.frustumCulled = false; this.rings.visible = false; this.scene.add(this.rings);
     this.rig = new Rig(this.cam, R.domElement, { orbit: true, lim: 32, dist: show ? 66 : 58, yaw: .5, pitch: .3, min: 9, max: 160, pmin: .06, y: 3.5, spin: show ? .04 : .02 }); this.rig.floor = (x, z) => hill(x, z) + this.T.relief(x, z) - 1.4; this.ouvre = ouvre; this.rig.tap = (x, y) => this.tap(x, y); this.set(me);
   }
   set(me) {
@@ -74,13 +84,39 @@ export class HomeScene extends Stage {
     if (neuf) this.rig.g.dist = (this.show ? 52 : 50) + Math.max(castleS(me.castle), this.castle.S) * 1.15;
     if (P) { this.vie ??= new Vie(this, this.puffs, me, q => this.ouvre(q)); this.vie.me = me; this.vie.set(P, STYLE[me.castle], this.T.marche); }
     this.team = team(me.color, me.flag); this.teams = [this.team, ...(me.guests || []).map(g => team(g.color, g.flag))]; this.armsOf = [me.arms || {}, ...(me.guests || []).map(g => g.arms || {})]; const marche = this.T.marche, C3 = this.castle;
-    this.men = this.sim.units.map(u => ({ type: u.type, own: u.own, x: u.x, z: u.z, y: u.high ? (P ? C3.parts[u.wall].y : C3.haut(u.x, u.z)) : marche(u.x, u.z), yaw: Math.atan2(u.hx, u.hz) }));
+    const avant = bati ? [] : this.men || []; this.men = this.sim.units.map(u => ({ type: u.type, own: u.own, post: u.post, pk: u.pk, high: u.high, x: u.x, z: u.z, y: u.high ? (P ? C3.parts[u.wall].y : C3.haut(u.x, u.z)) : marche(u.x, u.z), yaw: Math.atan2(u.hx, u.hz) }));
     if (P) for (const b of this.sim.b) if (b.kind === 'tour' && b.m === 'b') this.men.push({ type: 'mousquetaire', x: b.x, z: b.z, y: 5, yaw: Math.atan2(b.nx, b.nz), guet: true });
     const d = defenders(me.defense), S = this.castle.S, rest = {}; for (const t of TYPES) rest[t] = Math.max(0, (me.army[t] || 0) - (d[t] || 0) - (me.away?.[t] || 0));
     // la réserve s'exerce devant la porte : à pied d'un côté, chevaux et canons de l'autre
-    const lay = (list, x0, sx, dx, dz, cols) => list.forEach((t, k) => { const x = x0 + sx * (k % cols) * dx, z = S + 14.5 + Math.floor(k / cols) * dz; this.men.push({ type: t, x, z, y: marche(x, z), yaw: 0, drill: true }); }); const F = [], C = [];
+    const lay = (list, x0, sx, dx, dz, cols) => list.forEach((t, k) => { const x = x0 + sx * (k % cols) * dx, z = S + 14.5 + Math.floor(k / cols) * dz; this.men.push({ type: t, x, z, y: marche(x, z), yaw: 0, drill: true, own: 0, post: null, pk: -1 }); }); const F = [], C = [];
     for (const t of ['garde', 'soldat', 'mousquetaire', 'tireur', 'grenadier', 'sapeur', 'tambour']) for (let i = 0; i < rest[t]; i++) F.push(t); for (const t of ['cavalier', 'dragon', 'canon', 'mortier', 'belier']) for (let i = 0; i < rest[t]; i++) C.push(t); lay(F, 5.5, 1, 1.5, 1.9, 12); lay(C, -6.5, -1, 2.6, 4.2, 7);
     const need = this.men.length + 6; if (!this.troops || need > this.cap) { this.troops?.free(); this.cap = Math.ceil(need * 1.3) + 10; this.troops = new Troops(this.scene, this.cap); }
+    this.serre(avant); if (this.pris) this.choisir(this.pris.t, this.pris.x, this.pris.z, this.pris.n);
+  }
+  // ---------- Placer ses soldats à la main ----------
+  /** Les hommes déjà en marche continuent ; les voisins qui changent de place marchent aussi, au lieu de sauter. */
+  serre(avant) {
+    const k = m => `${m.type}|${m.x.toFixed(1)}|${m.z.toFixed(1)}|${+!!m.high}`, A = new Map(); for (const m of avant) if (!m.own && !m.guet) A.set(k(m), m); const N = []; for (const m of this.men) { if (m.own || m.guet) continue; const o = A.get(k(m)); if (o) { m.va = o.va; m.dv = o.dv; A.delete(k(m)); } else N.push(m); }
+    const O = [...A.values()]; for (const m of N) { let b = null, d = m.high ? 7 : 12; for (const o of O) if (o.type === m.type && !!o.high === !!m.high) { const q = Math.hypot(o.x - m.x, o.z - m.z); if (q < d) { d = q; b = o; } } if (!b) continue; O.splice(O.indexOf(b), 1); this.marche(m, [this.ou(b), [m.x, m.y, m.z]]); }
+  }
+  /** Où est cet homme à cet instant (il est peut-être encore en chemin) ? */
+  ou(m) { if (!m.va) return [m.x, m.y, m.z]; let d = m.dv; const P = m.va; for (let i = 1; i < P.length; i++) { const [a, b, c] = P[i - 1], [x, y, z] = P[i], l = Math.hypot(x - a, y - b, z - c); if (d < l) { const k = d / l; return [a + (x - a) * k, b + (y - b) * k, c + (z - c) * k, Math.atan2(x - a, z - c)]; } d -= l; } return null; }
+  marche(m, P) { let L = 0; for (let i = 1; i < P.length; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]); if (L < .2) return; m.va = P; m.dv = 0; m.vv = Math.max(3.2, L / 8); }
+  /** Choisir n hommes d'un genre, les plus proches de ce point. */
+  choisir(t, x, z, n) { const L = this.men.filter(m => m.type === t && !m.own && !m.guet).sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - (b.x - x) ** 2 - (b.z - z) ** 2); this.pris = L.length ? { t, x, z, n: Math.max(1, Math.min(n, L.length)), max: L.length, L } : null; return this.pris; }
+  lesPris() { return this.pris ? this.pris.L.slice(0, this.pris.n) : []; }
+  /** Applique la nouvelle défense et fait marcher les hommes choisis jusqu'à leur place. */
+  envoie(me, vers, x, z) {
+    const G = this.sim.G, from = this.lesPris().map(m => ({ p: this.ou(m), high: m.high })), t = this.pris.t, n = this.pris.n; this.pris = null; this.set(me); const marche = this.T.marche;
+    const but = vers ? vers.L.map(([a, b]) => this.men.find(m => m.type === t && !m.own && m.pk >= 0 && Math.abs(m.x - a) < .06 && Math.abs(m.z - b) < .06)).filter(Boolean) : [];
+    if (but.length) { const w = vers.post === 'rempart' ? murSous(this.sim, but[0].x, but[0].z) : null, fx = w ? but[0].x - w.nx * 1.6 : but[0].x, fz = w ? but[0].z - w.nz * 1.6 : but[0].z, D = G.champ('va' + G.at(fx, fz) + (w ? 'm' : ''), () => G.autour(fx, fz, 2.3, !w), false, true);
+      but.forEach((m, i) => { const f = from[i]; if (!f) return; const P = [f.p]; let [a, , b] = f.p; for (let k = 0; k < 160; k++) { const s = G.suite(D, a, b); if (!s) break; a = s[0]; b = s[1]; P.push([a, marche(a, b), b]); if (D[s[2]] === 0) break; } P.push([m.x, m.y, m.z]); m.va = null; this.marche(m, P); }); }
+    this.choisir(t, x, z, n);
+  }
+  /** L'endroit touché : { mur, x, z }, { x, z } au sol, ou null. */
+  endroit(x, y) {
+    const ray = this.rayon(x, y), o = ray.origin, d = ray.direction, w = this.vise(ray); if (w != null) { const b = this.sim.b[w]; if (b.kind !== 'mur') return { non: b.kind }; const t = this.viseT, l = Math.max(-b.hw, Math.min(b.hw, (o.x + d.x * t - b.x) * b.ux + (o.z + d.z * t - b.z) * b.uz)); return { mur: true, x: b.x + b.ux * l - b.nx * 1.1, z: b.z + b.uz * l - b.nz * 1.1 }; }
+    if (d.y > -.01) return null; const t = -o.y / d.y; return { x: o.x + d.x * t, z: o.z + d.z * t };
   }
   /** Aperçu d'une amélioration : des caisses dorées entourent ce qui est neuf. `vise` = la caméra tourne pour bien le montrer. */
   marque(L, vise) {
@@ -99,7 +135,13 @@ export class HomeScene extends Stage {
   rayon(x, y) { const c = this.R.domElement, r = c.getBoundingClientRect(); this.ray ??= new THREE.Raycaster(); this.ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), this.cam); return this.ray.ray; }
   /** On touche quelque chose dans le château : tout répond. */
   tap(x, y) {
-    if (!this.vie || this.gele) return; const ray = this.rayon(x, y), o = ray.origin, d = ray.direction, hit = this.vie.vise(ray); let best = hit, bd = hit ? hit.t : 1e9; const q = new THREE.Vector3(), test = (a, b, c, r, w) => { q.set(a - o.x, b - o.y, c - o.z); const t = q.dot(d); if (t > 0 && t < bd && q.lengthSq() - t * t < r * r) { bd = t; best = w; } };
+    if (!this.vie || this.gele) return;
+    if (this.placer) { // un soldat sous le doigt ? sinon, s'il y en a de choisis, c'est l'endroit où ils vont
+      const c = this.R.domElement.getBoundingClientRect(); let m = null, bd = this.pris ? 13 : 22; for (const q of this.men) { if (q.own || q.guet) continue; const p = this.ou(q) || [q.x, q.y, q.z], s = this.screen(p[0], p[1] + 1, p[2]), e = Math.hypot(s.x - x + c.left, s.y - y + c.top); if (s.ok && e < bd) { bd = e; m = q; } }
+      if (m) { m.salut = 1.6; sfx.ordre(); this.vie.bulle(m, UNITS[m.type].big ? 'On le pousse où ?' : ['À vos ordres, capitaine !', 'Où dois-je aller ?', 'Prêt, capitaine !'][Math.random() * 3 | 0], 2.3); return this.placer(m); }
+      if (this.pris) { const e = this.endroit(x, y); if (e) this.placer(null, e); return; }
+    }
+    const ray = this.rayon(x, y), o = ray.origin, d = ray.direction, hit = this.vie.vise(ray); let best = hit, bd = hit ? hit.t : 1e9; const q = new THREE.Vector3(), test = (a, b, c, r, w) => { q.set(a - o.x, b - o.y, c - o.z); const t = q.dot(d); if (t > 0 && t < bd && q.lengthSq() - t * t < r * r) { bd = t; best = w; } };
     for (const m of this.men) test(m.x, m.y + 1, m.z, .75, { m }); const K = this.sim.keep; for (let h = 2; h < this.castle.top - 8; h += 3) test(K.x, h, K.z, K.r * .8, { k: 'donjon' }); for (const b of this.sim.b) if (b.kind !== 'mur') { const p = this.castle.parts[b.id]; for (let h = 1; h < p.h; h += 2) test(b.x, h, b.z, b.kind === 'porte' ? 2.4 : 2, { b }); } test(this.sim.flag.x, 3, this.sim.flag.z, 1.4, { k: 'drapeau' }); if (!best) return;
     if (best.e) return this.vie.touche(best.e); const V = this.vie, un = a => a[Math.random() * a.length | 0];
     if (best.m) { best.m.salut = 1.6; sfx.ordre(); const L = { mousquetaire: ['Mousquet chargé !', 'Je vois tout d’ici.'], tireur: ['Je ne rate jamais.'], cavalier: ['Mon cheval a faim !'], tambour: ['Ran tan plan !'], canon: ['Boulet prêt !'], mortier: ['Ça va faire boum !'], garde: ['Pour le Roi !'], sapeur: ['Ma hache est prête.'], grenadier: ['Touchez pas aux grenades !'] }[best.m.type] || []; return V.bulle(best.m, un([...L, ...L, 'À vos ordres, capitaine !', 'Rien à signaler !', 'Encore des pompes, capitaine !', 'On a faim !', 'Vive le capitaine !']), 2.3); }
@@ -109,8 +151,13 @@ export class HomeScene extends Stage {
   free() { this.vie?.free(); super.free(); }
   update(dt, t) {
     if (this.or) this.or.children[0].material.opacity = .26 + Math.sin(t * 4) * .13; this.rig.update(dt); this.castle.tick(t); this.vie?.update(dt, t); this.light.tick(t); this.clock(t); const T = this.troops, A = this.armsOf[0]; T.begin(t);
-    if (this.gele) { T.end(); this.puffs.update(dt, this.px); return; }
-    this.men.forEach((m, i) => { if (m.salut > 0) m.salut -= dt; const ph = (t * .14 + i * .37 + (m.drill ? 0 : i * .11)) % 1, fight = (m.salut > 0 || m.drill && ph < .3) && !/tambour|canon|mortier|cava|drag/.test(m.type); T.draw(m.type, this.armsOf[m.own || 0]?.[m.type], m.x, m.y, m.z, m.yaw + Math.sin(t * .3 + i * 2) * (m.guet ? .9 : m.drill ? .05 : .22), this.teams[m.own || 0], { id: i, t, run: 0, speed: 0, atk: fight ? (m.salut > 0 ? 1.6 - m.salut : ph * 7) : 9, cd: 2.2, aim: fight, mel: false, fight, dead: -1 }); });
+    if (this.gele) { this.rings.visible = false; T.end(); this.puffs.update(dt, this.px); return; }
+    const choix = this.pris ? new Set(this.lesPris()) : null; let ri = 0;
+    this.men.forEach((m, i) => { let g = null; if (m.va) { m.dv += dt * m.vv; g = this.ou(m); if (!g) m.va = null; }
+      if (choix?.has(m) && ri < 400) { const k = (UNITS[m.type].mount || UNITS[m.type].big ? 1.9 : 1) * (1 + Math.sin(t * 5) * .06), p = g || [m.x, m.y, m.z]; this.rings.setMatrixAt(ri++, (this.m4 ??= new THREE.Matrix4()).makeScale(k, 1, k).setPosition(p[0], p[1] + .12, p[2])); }
+      if (g) { T.draw(m.type, this.armsOf[0]?.[m.type], g[0], g[1], g[2], g[3], this.team, { id: i, t, run: m.dv, speed: m.vv, atk: 9, cd: 9, aim: false, mel: false, fight: false, dead: -1 }); return; }
+      if (m.salut > 0) m.salut -= dt; const ph = (t * .14 + i * .37 + (m.drill ? 0 : i * .11)) % 1, fight = (m.salut > 0 || m.drill && ph < .3) && !/tambour|canon|mortier|cava|drag/.test(m.type); T.draw(m.type, this.armsOf[m.own || 0]?.[m.type], m.x, m.y, m.z, m.yaw + Math.sin(t * .3 + i * 2) * (m.guet ? .9 : m.drill ? .05 : .22), this.teams[m.own || 0], { id: i, t, run: 0, speed: 0, atk: fight ? (m.salut > 0 ? 1.6 - m.salut : ph * 7) : 9, cd: 2.2, aim: fight, mel: false, fight, dead: -1 }); });
+    this.rings.count = ri; this.rings.visible = ri > 0; this.rings.instanceMatrix.needsUpdate = true;
     // deux sentinelles font la ronde au pied des murs
     const S = this.castle.S + (this.me.plan ? 10.5 : 3), e = 2.6, q = S + e, marche = this.T.marche; for (const o of [0, .5]) { const u = ((t * .0085 + o) % 1) * 4, s = Math.floor(u), f = (u - s) * 2 - 1, P = [[f, 1], [1, -f], [-f, -1], [-1, f]][s], Y = [1.571, 3.1416, -1.571, 0][s], x = P[0] * q, z = P[1] * q, b = bord(x, z, S - 3), kk = b > 3.8 ? 1 - (b - 3.8) / Math.hypot(x, z) : 1; T.draw('mousquetaire', A.mousquetaire, x * kk, marche(x * kk, z * kk), z * kk, Y, this.team, { id: 900 + o * 2, t, run: t * 1.36, speed: 1.36, atk: 9, cd: 9, aim: false, dead: -1 }); }
     T.end();

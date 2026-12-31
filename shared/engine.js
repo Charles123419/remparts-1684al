@@ -179,6 +179,9 @@ export class Game {
     const p = this.me(id), out = {}, away = this.awayTroops(id);
     for (const post of POST_KEYS) { out[post] = {}; for (const t of TYPES) { const n = int(d?.[post]?.[t] ?? 0); if (!n) continue; if (POSTS[post].ban.includes(t)) no(t === 'belier' ? 'Un bélier ne sert qu’à attaquer.' : `${UNITS[t].plural} : impossible sur les remparts.`); out[post][t] = n; } }
     const tot = defenders(out); for (const t of TYPES) if ((tot[t] || 0) + (away[t] || 0) > (p.army[t] || 0)) no('Tu n’as pas assez de soldats.');
+    // les soldats placés à la main : on ne garde que des positions propres, jamais plus que de soldats
+    const pos = {}; for (const post of POST_KEYS) for (const t in out[post]) { const L = d.pos?.[post]?.[t]; if (!Array.isArray(L)) continue; const ok = L.slice(0, out[post][t]).filter(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]) && Math.abs(q[0]) <= 80 && Math.abs(q[1]) <= 80).map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]); if (ok.length) (pos[post] ??= {})[t] = ok; }
+    if (Object.keys(pos).length) out.pos = pos;
     p.defense = out; this.put(p); return this.viewMe(id);
   }
   /** Soldats partis : en attaque, en renfort chez un ami, ou promis à un assaut du clan. */

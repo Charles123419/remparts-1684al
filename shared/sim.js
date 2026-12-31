@@ -1,6 +1,7 @@
 // Moteur de bataille. Il est DÉTERMINISTE : mêmes données + mêmes ordres = même résultat.
 // Le joueur le fait tourner sur son écran, puis le serveur rejoue les ordres pour vérifier.
 // Donc ici : pas de Math.random, pas de sin/cos (ils varient d'un navigateur à l'autre).
+import { murSous, solLibre } from './placer.js';
 import { TYPES, UNITS, CASTLES, SIDES, MAX_GROUPS, AURA, FIRE_S, statsOf, lvlMul, perceMur } from './rules.js';
 import { Terrain, batiments, KEEP, TAILLE, FOSSES, TOURS } from './plan.js';
 
@@ -64,7 +65,7 @@ export class Sim {
     this.units.push({ id: this.units.length, side, own: w.own || 0, type, d, lvl, hp, max: hp, dmg: d.dmg * m * (w.boost?.[0] || 1), x, z, px: x, pz: z, hx: 0, hz: side === 'A' ? -1 : 1,
       // Toutes les fiches ont exactement les mêmes champs : le moteur JavaScript va alors quatre fois plus vite.
       moved: false, hitT: null, atkT: null, deadT: null, mel: false, fx: 0, fz: 0, stuck: 0, post: '', home: null, wside: '', group: -1, wall: -1, cov: .6, wx: x, wz: z, kx: 0, kz: 0, wt: -1,
-      cd: d.cd * this.rand(), alive: true, gone: false, high: false, order: 'tenir', bid: -1, tx: x, tz: z, run: 0, still: 0, atkB: 1, defB: 1, foe: null, tgt: null, ech: false, but: null, esc: -1, el: null, pas: -1, ...extra });
+      cd: d.cd * this.rand(), alive: true, gone: false, high: false, order: 'tenir', bid: -1, tx: x, tz: z, run: 0, still: 0, atkB: 1, defB: 1, foe: null, tgt: null, ech: false, but: null, esc: -1, el: null, pas: -1, pk: -1, dehors: false, ...extra });
   }
 
   placeDefenders() {
@@ -98,9 +99,17 @@ export class Sim {
     const G = this.G, spots = [], D = this.b.filter(b => b.kind === 'porte');
     for (const b of this.b) if (b.kind === 'mur') { const n = Math.max(1, Math.floor(b.hw * 2 / 1.9)), g = Math.min(...D.map(p => dist(p.x, p.z, b.x, b.z))); for (let k = 0; k < n; k++) { const o = (k + .5) * b.hw * 2 / n - b.hw; spots.push({ x: b.x + b.ux * o - b.nx * 1.1, z: b.z + b.uz * o - b.nz * 1.1, b, d: g + Math.max(o, -o) * .3 + (k % 2) * 9 }); } }
     spots.sort((a, b) => a.d - b.d || a.x - b.x || a.z - b.z); let r = 0;
-    for (const t of ORDER_R) for (const w of W) for (let n = 0; n < (w.def.rempart?.[t] || 0); n++) { const row = Math.floor(r / spots.length), s = spots[r++ % spots.length], o = row * .85 % 1.7; this.spawn('D', t, w, s.x + s.b.ux * o - s.b.nx * (row % 2) * .9, s.z + s.b.uz * o - s.b.nz * (row % 2) * .9, { post: 'rempart', high: true, wall: s.b.id, cov: s.b.m === 'p' ? .6 : .75, hx: s.b.nx, hz: s.b.nz }); }
-    const pris = new Set(), sol = (post, cx, cz) => { const L = G.autour(cx, cz, 24, false).filter(k => !pris.has(k) && (G.in[k] || !G.ferme)).map(k => { const x = G.x(k), z = G.z(k); return { k, x, z, d: dist(x, z, cx, cz) }; }).sort((a, b) => a.d - b.d || a.k - b.k); let q = 0;
-      for (const t of ORDER_A) for (const w of W) for (let n = 0; n < (w.def[post]?.[t] || 0); n++) { const s = L[q % L.length], o = Math.floor(q++ / L.length) * .4; pris.add(s.k); const p = post === 'porte' ? D[0] : null; this.spawn('D', t, w, s.x + o, s.z + o * .5, { post, home: [s.x, s.z], hx: p ? p.nx : 0, hz: p ? p.nz : 1 }); } };
+    // D'abord ceux que le joueur a placés lui-même ; si l'endroit n'existe plus (mur déplacé…), ils se rangent avec les autres.
+    const pos = W[0].def.pos, mis = {}, main = []; if (pos) for (const post of ['rempart', 'porte', 'donjon']) for (const t of TYPES) (pos[post]?.[t] || []).slice(0, W[0].def[post]?.[t] || 0).forEach(([x, z], pk) => {
+      if (post === 'rempart') { const b = murSous(this, x, z); if (!b) return; this.spawn('D', t, W[0], x, z, { post, pk, high: true, wall: b.id, cov: b.m === 'p' ? .6 : .75, hx: b.nx, hz: b.nz }); }
+      else { const ou = solLibre(this, x, z); if (!ou) return; const d = dist(x, z, 0, 0) || 1, fx = x / d, fz = z / d; this.spawn('D', t, W[0], x, z, { post, pk, home: [x, z], dehors: ou === 'dehors', fx, fz, hx: fx, hz: fz }); }
+      main.push([x, z]); mis[post + t] = (mis[post + t] || 0) + 1;
+    });
+    const reste = (w, post, t) => (w.def[post]?.[t] || 0) - (w === W[0] && mis[post + t] || 0);
+    if (main.length) { const libre = spots.filter(s => main.every(m => dist(s.x, s.z, m[0], m[1]) > 1)); if (libre.length) spots.splice(0, spots.length, ...libre); }
+    for (const t of ORDER_R) for (const w of W) for (let n = 0, m = reste(w, 'rempart', t); n < m; n++) { const row = Math.floor(r / spots.length), s = spots[r++ % spots.length], o = row * .85 % 1.7; this.spawn('D', t, w, s.x + s.b.ux * o - s.b.nx * (row % 2) * .9, s.z + s.b.uz * o - s.b.nz * (row % 2) * .9, { post: 'rempart', high: true, wall: s.b.id, cov: s.b.m === 'p' ? .6 : .75, hx: s.b.nx, hz: s.b.nz }); }
+    const pris = new Set(), sol = (post, cx, cz) => { const L = G.autour(cx, cz, 24, false).filter(k => !pris.has(k) && (G.in[k] || !G.ferme) && (!main.length || main.every(m => dist(G.x(k), G.z(k), m[0], m[1]) > 1))).map(k => { const x = G.x(k), z = G.z(k); return { k, x, z, d: dist(x, z, cx, cz) }; }).sort((a, b) => a.d - b.d || a.k - b.k); let q = 0;
+      for (const t of ORDER_A) for (const w of W) for (let n = 0, m = reste(w, post, t); n < m; n++) { const s = L[q % L.length], o = Math.floor(q++ / L.length) * .4; pris.add(s.k); const p = post === 'porte' ? D[0] : null; this.spawn('D', t, w, s.x + o, s.z + o * .5, { post, home: [s.x, s.z], hx: p ? p.nx : 0, hz: p ? p.nz : 1 }); } };
     sol('porte', D[0].x - D[0].nx * 5.4, D[0].z - D[0].nz * 5.4); sol('donjon', this.flag.x, this.flag.z - .4);
   }
 
@@ -512,15 +521,17 @@ export class Sim {
     if (u.high) { if (foe) this.strike(u, foe); return; }
     if (foe) return this.strike(u, foe);
     const lead = u.post === 'porte' ? 16 : 11, cx = u.post === 'porte' ? u.home[0] : this.flag.x, cz = u.post === 'porte' ? u.home[1] : this.flag.z;
+    // Un garde posté dehors attaque ce qui approche, et court vers les échelles dès qu'on en dresse une.
     // Depuis qu'on grimpe aux murs, toute la garnison court vers l'intrus dès qu'il est dans la cour.
-    const t = this.seek(u, v => !v.el && this.inside(v.x, v.z) && (this.siege || dist(v.x, v.z, cx, cz) < lead || this.capture > 0));
+    const t = this.seek(u, v => !v.el && (this.inside(v.x, v.z) ? this.siege || dist(v.x, v.z, cx, cz) < lead || this.capture > 0 : u.dehors && dist(v.x, v.z, cx, cz) < (this.echelles.length ? 45 : 24)));
     if (t) { if (this.walk(u, t.x, t.z, 1) === null && this.siege && this.G) this.poterne(u); return; }
-    if (this.walk(u, u.home[0], u.home[1], .6) === true) { u.hx = 0; u.hz = 1; }
+    const r = this.walk(u, u.home[0], u.home[1], .6); if (r === true) { u.hx = u.pk < 0 ? 0 : u.fx; u.hz = u.pk < 0 ? 1 : u.fz; }
+    else if (r === null && u.pk >= 0 && this.G) this.poterne(u, u.home[0], u.home[1]);
   }
 
   /** Un défenseur enfermé dans l'avant-cour revient au donjon : la garnison sait ouvrir ses propres portes. */
-  poterne(u) {
-    const G = this.G, w = G.suite(G.versDrapeau(true, false, this.flag.x, this.flag.z), u.x, u.z); if (!w) return; const dx = w[0] - u.x, dz = w[1] - u.z, d = sq(dx * dx + dz * dz); if (d < .05) return;
+  poterne(u, x, z) {
+    const G = this.G, w = G.suite(x === undefined ? G.versDrapeau(true, false, this.flag.x, this.flag.z) : G.champ('h' + G.at(x, z), () => G.autour(x, z, 2.4), !!(u.d.mount || u.d.big), true), u.x, u.z); if (!w) return; const dx = w[0] - u.x, dz = w[1] - u.z, d = sq(dx * dx + dz * dz); if (d < .05) return;
     const step = Math.min(u.d.speed * TICK, d); u.pas = this.tick; u.wt = -1; u.x += dx / d * step; u.z += dz / d * step; u.hx = dx / d; u.hz = dz / d; u.run += step; u.moved = true;
   }
   /** Tambours et étendards : le courage se transmet aux voisins. */

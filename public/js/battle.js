@@ -42,7 +42,7 @@ export class BattleScene extends Stage {
     this.lvl = b.setup.castle; this.T = terre(this.lvl, this.sim); this.sol = this.T.marche; this.light = daylight(this.scene, { span: 74 }); field(this.scene, b.setup.seed % 9 + 1, this.lvl, this.T); this.castle = buildCastle(this.lvl, b.defFlag, { plan: b.setup.plan, sim: b.setup.plan ? this.sim : null }); this.scene.add(this.castle.G);
     this.puffs = new Puffs(this.scene); this.troops = new Troops(this.scene, this.sim.units.length + 4); { const A = b.parts || [{ color: b.attColor, flag: b.attFlag }], cols = new Set(A.map(p => p.color)), D = [{ color: b.defColor, flag: b.defFlag }, ...(b.setup.allies || [])]; this.teams = { A: A.map(p => team(p.color, p.flag)), D: D.map(p => team(cols.has(p.color) ? '#5a5048' : p.color, p.flag)) }; } this.haut = this.castle.haut;
     this.r = this.sim.units.map(u => ({ y: u.high ? this.haut(u.x, u.z) : this.sol(u.x, u.z), yaw: Math.atan2(u.hx, u.hz), run: 0 })); this.balls = []; this.ballGeo = new THREE.SphereGeometry(.2, 8, 6); this.ballMat = new THREE.MeshStandardMaterial({ color: '#1d1d22', roughness: .4, metalness: .6 }); this.ballMat.userData.own = true;
-    const ring = new THREE.RingGeometry(.72, .92, 20).rotateX(-Math.PI / 2); this.rings = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), Math.max(1, this.sim.units.length)); this.rings.material.userData.own = true; this.rings.frustumCulled = false; this.rings.setColorAt(0, new THREE.Color(1, 1, 1)); this.scene.add(this.rings);
+    const ring = new THREE.RingGeometry(.72, .92, 20).rotateX(-Math.PI / 2); this.rings = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), Math.max(1, this.sim.units.length * 2)); this.rings.material.userData.own = true; this.rings.frustumCulled = false; this.rings.setColorAt(0, new THREE.Color(1, 1, 1)); this.scene.add(this.rings);
     this.mark = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.5, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, depthWrite: false })); this.mark.material.userData.own = true; this.mark.visible = false; this.scene.add(this.mark);
     this.here = b.parts?.map(p => p.in) || []; this.makeGroups();
     this.sel = new Set(this.groups.length ? [0] : []); this.speed = 1; this.paused = true; this.acc = 0; this.shake = 0; this.ray = new THREE.Raycaster();
@@ -53,17 +53,9 @@ export class BattleScene extends Stage {
   fallen(u) { return this.sim.b.some(b => { if (b.kind !== 'mur' || b.alive) return false; const x = u.x - b.x, z = u.z - b.z; return Math.abs(x * b.nx + z * b.nz) < 3.2 && Math.abs(x * b.nz - z * b.nx) < b.hw; }); }
   /** La porte la plus proche des bataillons choisis (il peut y en avoir plusieurs). */
   porte() { const u = this.sim.units[this.ids()[0]]; return ((this.sim.G && u ? this.sim.gateFor(u) : null) || this.sim.b.find(b => b.kind === 'porte' && b.alive) || this.sim.b[0]).id; }
-  /** Le mur, la tour ou la porte sous le doigt (le plus proche), quelle que soit son orientation. */
-  vise(ray) {
-    let hit = null, hd = Infinity; const o = ray.origin, d = ray.direction;
-    for (const b of this.sim.b) { const p = this.castle.parts[b.id]; if (!p || !b.alive) continue; const t = b.kind === 'tour', nx = t ? 0 : b.nx, nz = t ? 1 : b.nz, ox = o.x - b.x, oz = o.z - b.z; let a = 0, z = Infinity;
-      for (const [q, v, lo, hi] of [[ox * nz - oz * nx, d.x * nz - d.z * nx, t ? -2.4 : -b.hw, t ? 2.4 : b.hw], [ox * nx + oz * nz, d.x * nx + d.z * nz, t ? -2.4 : -1.7, t ? 2.4 : 1], [o.y, d.y, 0, p.h]]) { if (Math.abs(v) < 1e-9) { if (q < lo || q > hi) z = -1; continue; } const m = (lo - q) / v, n = (hi - q) / v; a = Math.max(a, Math.min(m, n)); z = Math.min(z, Math.max(m, n)); }
-      if (a < z && a < hd) { hd = a; hit = b.id; } }
-    return hit;
-  }
   /** En assaut commun : mes bataillons, et (pour le chef) un bataillon par joueur absent. */
   makeGroups() {
-    const S = this.b.setup.groups, of = f => this.sim.units.filter(u => u.side === 'A' && f(u)).map(u => u.id); if (!this.co) { this.groups = S.map((g, i) => ({ ids: of(u => u.group === i) })); return this.regroup(); }
+    this.pick = null; this.drawQui(); const S = this.b.setup.groups, of = f => this.sim.units.filter(u => u.side === 'A' && f(u)).map(u => u.id); if (!this.co) { this.groups = S.map((g, i) => ({ ids: of(u => u.group === i) })); return this.regroup(); }
     const me = this.b.me, mine = (this.groups || []).filter(g => g.own === me); this.groups = mine.length ? mine : S.flatMap((g, i) => g.own === me ? [{ own: me, ids: of(u => u.group === i) }] : []); if (me === 0) this.b.parts.forEach((p, i) => { if (i && !this.here[i]) this.groups.push({ own: i, who: p.name, ids: of(u => u.own === i) }); }); this.regroup();
   }
   /** Couleur d'un bataillon : la mienne, ou celle du joueur absent que je mène. */
@@ -96,12 +88,12 @@ export class BattleScene extends Stage {
     this.bars = el('div', 'b-bars'); this.labels = el('div', 'b-labels'); this.msg = el('div', 'b-msg'); r.append(this.labels, top, this.msg); this.sigs = []; this.beams = []; this.names = []; this.pl = null;
     if (this.b.parts?.length > 1) { this.pl = el('div', 'b-parts'); r.append(this.pl); this.msg.classList.add('bas'); this.drawParts(); }
     if (this.live) {
-      this.cmd = el('div', 'b-cmd'); this.cards = el('div', 'b-cards'); this.ord = el('div', 'b-ord');
+      this.cmd = el('div', 'b-cmd'); this.cards = el('div', 'b-cards'); this.qui = el('div', 'b-qui'); this.qui.hidden = true; this.ord = el('div', 'b-ord');
       for (const [k, n, tip] of ORDERS) { const b = el('button', 'ord ' + k, n); b.title = tip; b.onclick = () => this.order(k === 'porte' ? { k: 'cible', b: this.porte() } : { k }); this.ord.append(b); }
       const d = el('button', 'ord div', 'Diviser'); d.title = 'Envoyer une partie des soldats dans un nouveau bataillon'; d.onclick = () => this.split(); this.ord.append(d);
       if (this.co && this.b.parts.length > 1) { const g = el('button', 'ord signal', 'Signaler'); g.title = 'Montrer un endroit à tes alliés'; g.onclick = () => this.signals(); this.ord.append(g); }
-      this.cmd.append(this.cards, this.ord); r.append(this.cmd); this.drawCards();
-      if (!this.co) { this.go = el('div', 'b-go'); const h = el('p', '', 'Choisis un bataillon, puis donne-lui un ordre : un bouton, un point du terrain, ou un mur à abattre.'); const b = el('button', 'main', 'À l’attaque !'); b.onclick = () => { this.go.remove(); this.go = null; this.pause(false); sfx.tambour(); }; this.go.append(h, b); r.append(this.go); }
+      this.cmd.append(this.qui, this.cards, this.ord); r.append(this.cmd); this.drawCards();
+      if (!this.co) { this.go = el('div', 'b-go'); const h = el('p', '', 'Touche un soldat, choisis combien partent avec lui, puis touche l’endroit où ils doivent aller. Pour bouger tout un bataillon, prends sa carte en bas.'); const b = el('button', 'main', 'À l’attaque !'); b.onclick = () => { this.go.remove(); this.go = null; this.pause(false); sfx.tambour(); }; this.go.append(h, b); r.append(this.go); }
     }
     this.gl = this.groups.map(() => null); this.bl = new Map(); this.flagL = null;
   }
@@ -109,17 +101,30 @@ export class BattleScene extends Stage {
   say(t, ms = 0) { this.msg.textContent = t; clearTimeout(this.mt); if (ms) this.mt = setTimeout(() => { this.msg.textContent = this.paused && !this.go ? 'En pause : tu peux quand même donner des ordres.' : ''; }, ms); }
   alive(i) { return this.groups[i].ids.map(id => this.sim.units[id]).filter(u => u.alive && !u.gone); }
   drawCards() {
-    const all = el('button', 'card all' + (this.sel.size > 1 && this.sel.size === this.groups.length ? ' on' : ''), 'Tous'); all.onclick = () => { this.sel = new Set(this.groups.map((_, i) => i)); this.drawCards(); };
+    const all = el('button', 'card all' + (this.sel.size > 1 && this.sel.size === this.groups.length && !this.pick ? ' on' : ''), 'Tous'); all.onclick = () => { this.lacher(); this.sel = new Set(this.groups.map((_, i) => i)); this.drawCards(); };
     this.cards.replaceChildren(...this.groups.map((g, i) => {
-      const us = this.alive(i), b = el('button', 'card' + (this.sel.has(i) ? ' on' : '')); b.style.setProperty('--g', this.tint(i)); const n = {}; us.forEach(u => n[u.type] = (n[u.type] || 0) + 1);
+      const us = this.alive(i), b = el('button', 'card' + (this.sel.has(i) && !this.pick ? ' on' : '')); b.style.setProperty('--g', this.tint(i)); const n = {}; us.forEach(u => n[u.type] = (n[u.type] || 0) + 1);
       b.append(el('b', '', g.who || ROMAN[i]), el('strong', '', us.length), el('span', '', TYPES.filter(t => n[t]).map(t => `${n[t]} ${n[t] > 1 ? UNITS[t].plural.toLowerCase() : UNITS[t].name.toLowerCase()}`).join(', ') || 'Hors de combat'), el('em', '', us.length ? DOING[this.doing(us)] : ''));
-      b.disabled = !us.length; b.onclick = e => { if (e.shiftKey || e.ctrlKey) this.sel.has(i) ? this.sel.delete(i) : this.sel.add(i); else this.sel = new Set([i]); sfx.clic(); this.drawCards(); }; return b;
+      b.disabled = !us.length; b.onclick = e => { this.lacher(); if (e.shiftKey || e.ctrlKey) this.sel.has(i) ? this.sel.delete(i) : this.sel.add(i); else this.sel = new Set([i]); sfx.clic(); this.drawCards(); }; return b;
     }), ...(this.groups.length > 1 ? [all] : []));
     this.sig = this.cardSig();
   }
   doing(us) { const c = {}; let best = 'tenir', n = 0; for (const u of us) { c[u.order] = (c[u.order] || 0) + 1; if (c[u.order] > n) { n = c[u.order]; best = u.order; } } return best; }
   cardSig() { return this.groups.map((_, i) => { const u = this.alive(i); return u.length + this.doing(u); }).join(); }
-  ids() { return [...this.sel].flatMap(i => this.alive(i).map(u => u.id)); }
+  // ---------- Prendre quelques soldats du doigt ----------
+  /** On a touché ce soldat : lui et ses n − 1 camarades les plus proches, du même genre, attendent un ordre. */
+  prendre(u) {
+    const g = this.gof[u.id], own = this.groups[g].own, L = this.groups.flatMap((q, i) => q.own === own ? this.alive(i) : []).filter(v => v.type === u.type).sort((a, b) => (a.x - u.x) ** 2 + (a.z - u.z) ** 2 - (b.x - u.x) ** 2 - (b.z - u.z) ** 2 || a.id - b.id);
+    this.pick = { type: u.type, g, L: L.map(v => v.id), n: Math.min(this.combien || 1, L.length) }; this.sel = new Set([g]); sfx.clic(); this.drawQui(); this.drawCards(); this.say('Touche maintenant l’endroit où ils doivent aller.', 3000);
+  }
+  lacher() { if (!this.pick) return; this.pick = null; this.drawQui(); }
+  pris() { return this.pick.L.filter(i => { const u = this.sim.units[i]; return u.alive && !u.gone; }); }
+  drawQui() {
+    const q = this.pick, D = this.qui; if (!D) return; D.hidden = !q; if (!q) return; const m = this.pris().length, n = q.n = Math.max(1, Math.min(m, q.n)), met = v => { q.n = Math.max(1, Math.min(m, v)); this.combien = q.n; sfx.clic(); this.drawQui(); };
+    const bt = (t, f, k = '', tip) => { const b = el('button', 'sm ' + k, t); b.onclick = f; if (tip) b.setAttribute('aria-label', tip); return b; }, a = bt('−', () => met(n - 1), '', 'Un de moins'), z = bt('+', () => met(n + 1), '', 'Un de plus'), t = el('strong', '', `${n} ${(n > 1 ? UNITS[q.type].plural : UNITS[q.type].name).toLowerCase()}`); a.disabled = n <= 1; z.disabled = n >= m;
+    D.replaceChildren(a, t, z, ...[5, 10].filter(v => v < m).map(v => bt(v, () => met(v), n === v ? 'on' : '')), ...(m > 1 ? [bt('Tous', () => met(m), n === m ? 'on' : '')] : []));
+  }
+  ids() { return this.pick ? this.pris().slice(0, this.pick.n) : [...this.sel].flatMap(i => this.alive(i).map(u => u.id)); }
 
   order(o, u = this.ids()) {
     if (!this.live || this.sim.over) return; this.cri?.remove(); if (!u.length) return this.say('Choisis d’abord un bataillon.', 2000);
@@ -136,7 +141,7 @@ export class BattleScene extends Stage {
     if (!this.live || this.sim.over) return; const c = this.R.domElement;
     if (this.sigK != null) { const k = this.sigK; this.sigK = null; this.ray.setFromCamera(new THREE.Vector2(sx / c.clientWidth * 2 - 1, 1 - sy / c.clientHeight * 2), this.cam); const o = this.ray.ray, q = -o.origin.y / o.direction.y; this.say(''); if (q > 0) this.hooks.signal(k, Math.round(o.origin.x + o.direction.x * q), Math.round(o.origin.z + o.direction.z * q)); return; }
     let best = null, bd = 26; for (const u of this.sim.units) if (u.alive && !u.gone) { const p = this.screen(u.x, this.r[u.id].y + 1, u.z), d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = u; } }
-    if (best?.side === 'A') { if (this.gof[best.id] == null) return this.say(`Ces soldats sont à ${this.b.parts[best.own].name}.`, 1800); this.sel = new Set([this.gof[best.id]]); sfx.clic(); return this.drawCards(); }
+    if (best?.side === 'A') { if (this.gof[best.id] == null) return this.say(`Ces soldats sont à ${this.b.parts[best.own].name}.`, 1800); return this.prendre(best); }
     if (best) return this.order({ k: 'charger' });
     this.ray.setFromCamera(new THREE.Vector2(sx / c.clientWidth * 2 - 1, 1 - sy / c.clientHeight * 2), this.cam);
     const hit = this.vise(this.ray.ray);
@@ -146,6 +151,7 @@ export class BattleScene extends Stage {
     const o = this.ray.ray, k = -o.origin.y / o.direction.y; if (k > 0) this.order({ k: 'aller', x: o.origin.x + o.direction.x * k, z: o.origin.z + o.direction.z * k });
   }
   split() {
+    this.lacher();
     if (this.sel.size !== 1) return this.say('Choisis un seul bataillon à diviser.', 2200); const free = this.groups.findIndex((_, i) => !this.alive(i).length); if (this.groups.length >= MAX_GROUPS && free < 0) return this.say(`${MAX_GROUPS} bataillons au maximum.`, 2200);
     const gi = [...this.sel][0], us = this.alive(gi); if (us.length < 2) return this.say('Ce bataillon est trop petit.', 2200); const was = this.paused; this.paused = true;
     const box = el('div', 'b-split'), n = {}; box.append(el('h3', '', 'Qui part dans le nouveau bataillon ?'));
@@ -220,13 +226,13 @@ export class BattleScene extends Stage {
     if (S.over && !this.ended) { this.ended = true; this.paused = true; this.endT = 0; const l = this.log.slice(this.sent); this.sent = this.log.length; this.last = l; const w = S.over; this.sb?.remove(); this.cri?.remove(); this.say(!this.live && this.co ? (w.win ? 'Le château est tombé !' : 'La garnison a tenu !') : w.win ? (w.why === 'drapeau' ? 'Le drapeau est à nous !' : 'La garnison est vaincue !') : { repli: 'Tes troupes se sont repliées.', decime: 'Ton armée est tombée.', temps: 'La nuit tombe : le siège est levé.' }[w.why]); this.cmd?.remove(); }
     if (this.ended && (this.endT += dt) > 2.4 && !this.done) { this.done = true; this.hooks.end(S.over, this.last); }
 
-    this.clock(t); const a = S.over ? 1 : this.co ? this.frac : Math.min(1, this.acc / TICK), T = this.troops, dtS = this.paused ? 0 : dt * this.speed, now = (S.tick + a) * TICK; T.begin(now); let ri = 0; const m4 = new THREE.Matrix4(), col = new THREE.Color();
+    this.clock(t); const a = S.over ? 1 : this.co ? this.frac : Math.min(1, this.acc / TICK), T = this.troops, dtS = this.paused ? 0 : dt * this.speed, now = (S.tick + a) * TICK; T.begin(now); let ri = 0; const choix = this.pick && this.live ? new Set(this.ids()) : null, m4 = new THREE.Matrix4(), col = new THREE.Color();
     for (const u of S.units) {
       if (u.gone) continue; const r = this.r[u.id]; if (u.el && u.alive) { const [x, y, z] = this.surEchelle(u, a); r.y = y; r.yaw = Math.atan2(0 - u.el.nx, 0 - u.el.nz); r.run += dtS * 1.3; T.draw(u.type, u.d.arme, x, y, z, r.yaw, this.teams[u.side][u.own], { id: u.id, t: now, run: r.run, speed: 1, atk: 99, cd: 9, dead: -1 }); continue; }
       const big = u.d.mount || u.d.big, x = u.px + (u.x - u.px) * (u.alive ? a : 1), z = u.pz + (u.z - u.pz) * (u.alive ? a : 1), Y = Math.atan2(u.hx, u.hz); let d = Y - r.yaw; d -= Math.round(d / 6.2832) * 6.2832; r.yaw += d * Math.min(1, dtS * 9);
       const sp = u.alive ? Math.hypot(u.x - u.px, u.z - u.pz) / TICK : 0; r.run += sp * dtS; r.sp = (r.sp || 0) + (sp - (r.sp || 0)) * Math.min(1, dt * 10); const up = u.high && !(u.alive ? 0 : this.fallen(u)); r.y += ((up ? this.haut(x, z) : this.sol(x, z)) - r.y) * Math.min(1, dtS * (u.high ? 6 : 14));
       const atk = u.atkT == null ? 99 : now - u.atkT * TICK; T.draw(u.type, u.d.arme, x, r.y, z, r.yaw, this.teams[u.side][u.own], { id: u.id, t: now, run: r.run, speed: r.sp, atk, cd: u.d.cd, aim: !!u.foe || atk < u.d.cd * 1.4, mel: !!u.mel, fight: atk < u.d.cd * 1.4 + .6, cheer: !!S.over && (S.over.win ? 'A' : 'D') === u.side, dead: u.alive ? -1 : now - u.deadT * TICK }); if (u.ech && u.alive) T.engins.portee(x, r.y, z, r.yaw);
-      if (u.side === 'A' && u.alive) { const g = this.gof[u.id]; if (this.co ? g != null && this.sel.has(g) : !this.live || this.sel.has(g)) { m4.makeScale(big ? 1.9 : 1, 1, big ? 1.9 : 1).setPosition(x, r.y + .09, z); this.rings.setMatrixAt(ri, m4); this.rings.setColorAt(ri++, col.set(this.tint(g) || '#fff')); } }
+      if (u.side === 'A' && u.alive) { const g = this.gof[u.id]; if (choix ? choix.has(u.id) : this.co ? g != null && this.sel.has(g) : !this.live || this.sel.has(g)) { if (this.live && u.order === 'aller' && (u.tx - x) ** 2 + (u.tz - z) ** 2 > 2.5) { m4.makeScale(.55, 1, .55).setPosition(u.tx, this.sol(u.tx, u.tz) + .12, u.tz); this.rings.setMatrixAt(ri, m4); this.rings.setColorAt(ri++, col.set('#ffffff')); } m4.makeScale(big ? 1.9 : 1, 1, big ? 1.9 : 1).setPosition(x, r.y + .09, z); this.rings.setMatrixAt(ri, m4); this.rings.setColorAt(ri++, col.set(this.tint(g) || '#fff')); } }
     }
     for (const e of S.echelles) { const k = Math.max(0, Math.min(1, 1 - (e.at - S.tick - a) / 16)), H = this.haut(e.x - e.nx * 1.5, e.z - e.nz * 1.5), y = this.sol(e.x, e.z), h = H + .75 - y, L = Math.hypot(h, .72), A0 = Math.atan2(.72, h), A = -1.45 + (A0 + 1.45) * k * k * (3 - 2 * k); T.engins.echelle(e.x, y, e.z, e.x - e.nx * Math.sin(A) * L, y + Math.cos(A) * L, e.z - e.nz * Math.sin(A) * L); }
     T.end(); this.rings.count = ri; this.rings.instanceMatrix.needsUpdate = true; this.rings.instanceColor.needsUpdate = true;
@@ -246,6 +252,7 @@ export class BattleScene extends Stage {
     for (const b of S.b) { let d = this.bl.get(b.id); const show = b.alive && b.hitT != null && S.tick - b.hitT < 50; if (!show) { if (d) { d.remove(); this.bl.delete(b.id); } continue; } if (!d) { d = el('div', 'hp'); d.append(el('i')); this.bl.set(b.id, d); this.labels.append(d); } d.firstChild.style.width = 100 * b.hp / b.max + '%'; this.tag(d, b.x, this.castle.parts[b.id].h, b.z); }
     if (this.bulle) { const q = this.bulle; if ((q.t += dt) > 9 || !q.u.alive || q.u.gone || S.over) { q.d.remove(); this.bulle = null; } else this.tag(q.d, q.u.x, this.r[q.u.id].y + 4.6, q.u.z); }
     if (S.capture > 0 && !S.over) { this.flagL ??= (() => { const d = el('div', 'cap'); this.labels.append(d); return d; })(); this.flagL.textContent = `Drapeau ${Math.min(100, Math.round(S.capture / S.prise * 100))} %`; this.tag(this.flagL, S.flag.x, 6.6, S.flag.z); } else if (this.flagL) { this.flagL.remove(); this.flagL = null; }
+    if (this.pick && this.live && !S.over) { const m = this.pris().length; if (!m) this.lacher(); else if (m !== this.pick.m) { this.pick.m = m; this.drawQui(); } }
     if (this.live && !S.over && this.cardSig() !== this.sig) { for (const i of [...this.sel]) if (!this.alive(i).length) this.sel.delete(i); if (!this.sel.size) { const i = this.groups.findIndex((_, i) => this.alive(i).length); if (i >= 0) this.sel.add(i); } this.drawCards(); }
   }
   free() { clearTimeout(this.mt); this.root.replaceChildren(); this.root.hidden = true; for (const b of this.balls) b.m.removeFromParent(); this.ballGeo.dispose(); this.ballMat.dispose(); this.scars.free(); super.free(); }
