@@ -27,17 +27,18 @@ La caméra marche sur `localhost`, mais sur un téléphone il faut une adresse e
 
 ## Mettre en ligne pour jouer avec tes amis
 
-Il faut deux comptes gratuits : Neon (les sauvegardes) et Render (le site).
-Si tu es mineur, fais-le avec un parent.
+Un seul compte gratuit suffit : [Netlify](https://app.netlify.com/start). Si tu es mineur, fais-le avec un parent.
 
-1. Sur [neon.tech](https://neon.tech), crée un projet et copie son adresse de connexion (`postgresql://…`). Elle est secrète : ne la mets jamais dans ce dépôt.
-2. Clique sur le bouton, puis colle l'adresse Neon dans `DATABASE_URL`.
+1. Ouvre [app.netlify.com/start](https://app.netlify.com/start) et connecte-toi avec GitHub.
+2. Choisis GitHub, puis `remparts-1684al`, puis valide sans rien changer.
+3. Quand c'est en ligne, clique sur **Make public** : sinon, toi seul peux voir le jeu.
+4. Envoie l'adresse en `.netlify.app` à tes amis.
 
-   [![Mettre en ligne sur Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Charles123419/remparts-1684al)
-3. Render donne une adresse en `https` : envoie-la à tes amis.
+`netlify.toml` et `netlify/server/index.mjs` règlent tout : les pages, le serveur du jeu et la base des sauvegardes (créée toute seule grâce au paquet `@netlify/database`).
 
-Sur les offres gratuites, le site s'endort quand personne ne joue : la première visite peut être lente.
-Sans `DATABASE_URL`, les comptes disparaissent à chaque redémarrage du site.
+L'offre gratuite donne 300 crédits par mois. Une mise en ligne en coûte 15, une heure de jeu environ 3 (la même chose à un ou à dix joueurs). Quand il n'y en a plus, le site s'arrête jusqu'au mois suivant. Pour les économiser, une page oubliée se déconnecte toute seule et revient au premier clic.
+
+Le jeu tourne aussi sur tout hébergeur Node.js : `npm start`, avec une base PostgreSQL dans `DATABASE_URL`.
 
 ## Règles
 

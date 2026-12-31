@@ -2,18 +2,24 @@
 export const DEMO = !!window.REMPARTS_DEMO;
 
 class Online {
-  // Un hébergement gratuit s'endort sans visite pendant 15 minutes : une page ouverte le garde éveillé.
-  constructor() { this.on = () => {}; setInterval(() => { if (this.flux && !document.hidden) fetch('/sante').catch(() => {}); }, 5 * 60e3).unref?.(); }
+  // L'hébergement gratuit compte les heures : une page où il se passe quelque chose garde le serveur éveillé, une page oubliée le laisse dormir.
+  constructor() {
+    this.on = () => {}; this.vu = Date.now(); this.dort = null; const la = () => { this.vu = Date.now(); if (this.dort && !document.hidden) { const on = this.dort; this.dort = null; this.listen(on, true); } };
+    for (const e of ['pointerdown', 'keydown', 'wheel', 'visibilitychange']) globalThis.addEventListener?.(e, la, { capture: true, passive: true });
+    setInterval(() => { if (!this.flux) return; if (Date.now() - this.vu > (document.hidden ? 4 : 12) * 60e3) { this.dort = this.flux.on; this.stop(); } else if (Date.now() - (this.ping || 0) > 4 * 60e3) { this.ping = Date.now(); fetch('/sante').catch(() => {}); } }, 20e3).unref?.();
+  }
   async call(name, body = {}) {
+    if (/^(pompes|seance|ordres|direct-ordres)$/.test(name)) this.vu = Date.now();
     let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' }); } catch { throw Object.assign(new Error('Pas de connexion au serveur.'), { net: true }); }
     const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Le serveur ne répond pas bien.'), { status: r.status, net: r.status >= 500 }); return j;
   }
-  listen(on) {
-    this.stop(); const moi = this.flux = {}; let first = true, es;
+  listen(on, encore = false) {
+    this.stop(); this.dort = null; const moi = this.flux = { on }; let first = !encore, es;
     const ouvert = () => { if (!first) { on({ t: 'carte', again: true }); on({ t: 'clan' }); } on({ t: 'ouvert' }); first = false; };
     // Certains réseaux gardent les messages du direct pour eux : sans « bonjour » au bout de 5 secondes, on passe à la relève.
     const w = setTimeout(() => { es.close(); this.releve(moi, on, ouvert); }, 5000);
-    es = this.es = new EventSource('/api/direct'); es.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'bonjour') { clearTimeout(w); ouvert(); } else on(m); }; moi.fin = () => { clearTimeout(w); es.close(); };
+    es = this.es = new EventSource('/api/direct'); es.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'bonjour') { clearTimeout(w); ouvert(); } else on(m); }; moi.fin = () => { clearTimeout(w); clearTimeout(moi.re); es.close(); };
+    es.onerror = () => { if (es.readyState === 2 && this.flux === moi) { clearTimeout(w); moi.re = setTimeout(() => this.flux === moi && this.listen(on, true), 3000); } };   // refusé pendant un redémarrage : on revient
   }
   /** Demande les nouvelles en boucle : chaque réponse arrive dès qu'il se passe quelque chose. */
   async releve(moi, on, ouvert) {

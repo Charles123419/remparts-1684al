@@ -75,7 +75,7 @@ export async function createServer(opts = {}) {
       login(res, a.id); game.voir(a.id); return { me: game.viewMe(a.id) };
     }
   };
-  const ip = req => (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
+  const ip = req => (process.env.TRUST_PROXY && req.headers['x-nf-client-connection-ip']) || (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
 
   // ---------- Actions du jeu (il faut être connecté) ----------
   const api = actions(game);
@@ -85,6 +85,7 @@ export async function createServer(opts = {}) {
     const path = decodeURIComponentSafe(req.url.split('?')[0]);
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'same-origin');
     const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+    if (ferme) { res.setHeader('Retry-After', '2'); res.setHeader('Connection', 'close'); return json(503, { error: 'Le jeu redémarre, une seconde…' }); }
     try {
       if (path === '/sante') return json(200, { ok: true, jeu: 'remparts-1684' });
       // La page « lien pour tes amis » du jeu lancé à la maison : visible seulement sur l'ordinateur qui l'héberge.
@@ -121,7 +122,9 @@ export async function createServer(opts = {}) {
   const beat = setInterval(() => { game.sweep(); for (const s of streams.values()) for (const r of s) r.beat(); if (tries.size > 5000) tries.clear(); }, 25e3); beat.unref();
   // Le cœur des batailles en direct : dix battements par seconde.
   const pulse = setInterval(() => { try { game.tick(); } catch (e) { console.error(e); } }, 100); pulse.unref();
-  return { server, game, store, async stop() { clearInterval(beat); clearInterval(pulse); for (const s of [...streams.values()]) for (const r of [...s]) r.end(); server.closeAllConnections(); await new Promise(r => server.close(r)); await store.close(); } };
+  let ferme = false; const coupe = () => { ferme = true; clearInterval(beat); clearInterval(pulse); for (const s of [...streams.values()]) for (const r of [...s]) r.end(); };
+  store.surRelais(coupe);
+  return { server, game, store, async stop() { coupe(); server.closeAllConnections(); await new Promise(r => server.close(r)); await store.close(); } };
 }
 const decodeURIComponentSafe = s => { try { return decodeURIComponent(s); } catch { return '/'; } };
 
@@ -140,7 +143,7 @@ function serveFile(req, res, path) {
   const s = createReadStream(file); s.on('error', () => res.destroy()); zip ? s.pipe(createGzip({ level: 5 })).pipe(res) : s.pipe(res);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === fileURLToPath(import.meta.url) && import.meta.url.endsWith('/server/index.js')) {
   const s = await createServer(), port = +process.env.PORT || 3000;
   s.server.listen(port, () => console.log(`Remparts 1684 : http://localhost:${port}`));
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => { await s.stop(); process.exit(0); });

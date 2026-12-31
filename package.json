@@ -15,6 +15,8 @@
     "@fontsource/alegreya-sans": "^6.0.2",
     "@fontsource/im-fell-english-sc": "^6.0.0",
     "@mediapipe/tasks-vision": "^1.5.0",
+    "@netlify/database": "^2.0.6",
+    "@netlify/server": "^0.2.4",
     "pg": "^8.23.1",
     "three": "^0.188.0"
   }
