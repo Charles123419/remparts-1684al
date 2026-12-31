@@ -82,6 +82,12 @@ export class HomeScene extends Stage {
     for (const t of ['garde', 'soldat', 'mousquetaire', 'tireur', 'grenadier', 'sapeur', 'tambour']) for (let i = 0; i < rest[t]; i++) F.push(t); for (const t of ['cavalier', 'dragon', 'canon', 'mortier']) for (let i = 0; i < rest[t]; i++) C.push(t); lay(F, 5.5, 1, 1.5, 1.9, 12); lay(C, -6.5, -1, 2.6, 4.2, 7);
     const need = this.men.length + 6; if (!this.troops || need > this.cap) { this.troops?.free(); this.cap = Math.ceil(need * 1.3) + 10; this.troops = new Troops(this.scene, this.cap); }
   }
+  /** Aperçu d'une amélioration : des caisses dorées entourent ce qui est neuf. `vise` = la caméra tourne pour bien le montrer. */
+  marque(L, vise) {
+    if (this.or) { this.scene.remove(this.or); dispose(this.or); this.or = null; } if (!L?.length) return; const G = this.or = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: '#ffd35a', transparent: true, opacity: .3, depthWrite: false, toneMapped: false });
+    for (const o of L) { const b = new THREE.Mesh(new THREE.BoxGeometry(o.l + .8, o.h, o.p || 2.6), m); b.position.set(o.x, o.h / 2 + this.T.marche(o.x, o.z), o.z); b.rotation.y = o.a; G.add(b); } this.scene.add(G);
+    if (vise) { const o = L[0], g = this.rig.g; this.rig.spin = 0; if (Math.hypot(o.x, o.z) > 6) { const y = Math.atan2(o.x, o.z) + .3; g.yaw += Math.atan2(Math.sin(y - g.yaw), Math.cos(y - g.yaw)); } g.pitch = Math.max(g.pitch, .5); }
+  }
   /** Le terrain change avec le fossé : on le refait (un peu lent, donc seulement quand il le faut). */
   sol() { if (this.land) dispose(this.land); this.land = field(this.scene, 1, this.me.castle, this.T); }
   /** Écran « Construire » : la garnison sort, le terrain redevient plat. */
@@ -102,7 +108,7 @@ export class HomeScene extends Stage {
   }
   free() { this.vie?.free(); super.free(); }
   update(dt, t) {
-    this.rig.update(dt); this.castle.tick(t); this.vie?.update(dt, t); this.light.tick(t); this.clock(t); const T = this.troops, A = this.armsOf[0]; T.begin(t);
+    if (this.or) this.or.children[0].material.opacity = .26 + Math.sin(t * 4) * .13; this.rig.update(dt); this.castle.tick(t); this.vie?.update(dt, t); this.light.tick(t); this.clock(t); const T = this.troops, A = this.armsOf[0]; T.begin(t);
     if (this.gele) { T.end(); this.puffs.update(dt, this.px); return; }
     this.men.forEach((m, i) => { if (m.salut > 0) m.salut -= dt; const ph = (t * .14 + i * .37 + (m.drill ? 0 : i * .11)) % 1, fight = (m.salut > 0 || m.drill && ph < .3) && !/tambour|canon|mortier|cava|drag/.test(m.type); T.draw(m.type, this.armsOf[m.own || 0]?.[m.type], m.x, m.y, m.z, m.yaw + Math.sin(t * .3 + i * 2) * (m.guet ? .9 : m.drill ? .05 : .22), this.teams[m.own || 0], { id: i, t, run: 0, speed: 0, atk: fight ? (m.salut > 0 ? 1.6 - m.salut : ph * 7) : 9, cd: 2.2, aim: fight, mel: false, fight, dead: -1 }); });
     // deux sentinelles font la ronde au pied des murs

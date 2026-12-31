@@ -8,6 +8,7 @@ import { api, DEMO } from './api.js';
 import { sfx, wake, isMute, setMute } from './audio.js';
 import { clanPage } from './clan.js';
 import { construire } from './build.js';
+import { chateauPage } from './chateau.js';
 import { MODELES, TAILLE, PAS, garnir } from '../shared/plan.js';
 import { RANGS } from '../shared/seigneurs.js';
 import { UNITS, TYPES, CASTLES, POSTS, POST_KEYS, SIDES, TRAIN_COST, TRAIN_NAMES, PROTECT_REPS, ARMS, armOf, statsOf, TINTS, PATTERNS, CHARGES, COLORS, CLAN, CASTLE_MAX, FOURS, FOUR_MAX, defaultFlag, count, defenders } from '../shared/rules.js';
@@ -42,7 +43,7 @@ async function act(name, body, ok) { try { const r = await api.call(name, body);
 
 function setMe(m) {
   const up = me && m.pts > me.pts, castle = me && m.castle > me.castle; me = m; skew = m.now - Date.now(); $('h-name').textContent = m.name; $('h-castle').textContent = (m.tag ? m.tag + ', ' : '') + (m.tag ? CASTLES[m.castle].name.toLowerCase() : CASTLES[m.castle].name); { const c = $('h-flag'); drawFlag(c.getContext('2d'), m.flag, c.width, c.height); } $('h-pts').textContent = m.pts; if (up) { $('h-pts').classList.add('up'); setTimeout(() => $('h-pts').classList.remove('up'), 900); }
-  tickShield(); tickMenace(); if (stage instanceof HomeScene && !stage.fort) stage.set(m); if (castle) sfx.piece();
+  tickShield(); tickMenace(); if (stage instanceof HomeScene && !stage.fort) stage.set(page.avec(m)); page.guide(); if (castle) sfx.piece();
 }
 let warned = false;
 function tickShield() {
@@ -61,7 +62,7 @@ function open(short, ...kids) { body.classList.remove('council'); const y = body
 // Le château reste visible à côté (ou au-dessus) du panneau ouvert.
 function framing() { if (!stage || stage instanceof BattleScene) return; const box = !$('auth').hidden ? document.querySelector('.card0') : sheet.hidden ? null : sheet; if (!box) return stage.inset(0, innerWidth < 700 ? 40 : 0); const r = box.getBoundingClientRect(); if (innerWidth <= 700) stage.inset(0, Math.min(innerHeight * .62, innerHeight - r.top)); else if (box === sheet) stage.inset(innerWidth - r.left); else stage.inset(0, 0, r.right); }
 new ResizeObserver(framing).observe(sheet); new MutationObserver(framing).observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
-$('s-close').onclick = () => { sheet.hidden = true; if (stage instanceof MapScene) stage.select(null); };
+$('s-close').onclick = () => { page.fin(); sheet.hidden = true; if (stage instanceof MapScene) stage.select(null); };
 
 /** La vue 3D derrière les panneaux : mon château, ou la forteresse du clan sur la page du clan. */
 function homeStage(v = view) {
@@ -69,30 +70,31 @@ function homeStage(v = view) {
   if (!(stage instanceof HomeScene) || stage.fort) setStage(new HomeScene(R, me, { ouvre: touche }));
 }
 /** On a touché quelque chose d'important dans la cour. */
-function touche(q) { if (chantier || !me) return; if (view !== 'chateau') go('chateau'); if (q === 'drapeau') return flagPanel(); castlePanel(); if (q === 'four') document.getElementById('four')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+function touche(q) { if (chantier || !me) return; if (view !== 'chateau') go('chateau'); if (q === 'drapeau') return flagPanel(); castlePanel(); if (q === 'four' && me.four < FOUR_MAX) page.voir('four'); }
 /** L'écran « Construire » : dessiner ses murs, ses tourelles, sa porte, son fossé et ses décors. */
 function batir() {
-  if (chantier) return; if (me.besieged) return toast('Impossible pendant un siège !', 'bad'); homeStage('chateau'); sheet.hidden = true; $('hud').hidden = $('nav').hidden = $('menace').hidden = true;
+  if (chantier) return; if (me.besieged) return toast('Impossible pendant un siège !', 'bad'); page.fin(); homeStage('chateau'); sheet.hidden = true; $('hud').hidden = $('nav').hidden = $('menace').hidden = true;
   chantier = construire({ el, me, stage, toast, valider: async plan => { const r = await act('batir', { plan }, 'Les maçons ont terminé : ton château est prêt !'); if (r) sfx.victoire(); return !!r; }, fini: () => { chantier = null; $('hud').hidden = $('nav').hidden = !me; if (me && stage instanceof HomeScene) { view = 'chateau'; castlePanel(); } } });
 }
 function go(v, sub) {
-  view = v; groups = null; $('find').hidden = v !== 'carte'; target = null; for (const b of $('nav').querySelectorAll('[data-v]')) b.classList.toggle('on', b.dataset.v === v);
+  page.fin(); view = v; document.body.dataset.vue = v; groups = null; $('find').hidden = v !== 'carte'; target = null; for (const b of $('nav').querySelectorAll('[data-v]')) b.classList.toggle('on', b.dataset.v === v);
   if (v === 'carte') { sheet.hidden = true; refreshMap().then(() => { if (view === 'carte' && !(stage instanceof BattleScene) && !(stage instanceof MapScene)) setStage(new MapScene(R, map, pick, $('tags'), infos())); if (view === 'carte' && sub) flyTo(sub); }); return; }
   homeStage(v); if (v === 'clan') { sheet.hidden = false; clan.show(sub); return; } if (v === 'chateau' && sub !== 'journal') castlePanel(); if (v === 'armee') { if (sub) tab = sub; armyPanel(); } if (sub === 'journal') { view = v = 'journal'; Promise.all([refreshMap(), api.call('moi').then(r => setMe(r.me)).catch(() => {})]).then(() => view === 'journal' && journal()); }
 }
 for (const b of $('nav').querySelectorAll('[data-v]')) b.onclick = () => { sfx.clic(); if (view === b.dataset.v && !sheet.hidden && view !== 'carte') sheet.hidden = true; else go(b.dataset.v); };
 
-const casTabs = k => segs([['chateau', 'Mon château'], ['journal', 'Journal et classement']], k, v => go('chateau', v === 'journal' ? v : null));
+const page = chateauPage({ el, act, open, toast, fact: (a, b) => fact(a, b), me: () => me, stage: () => stage, batir, go, liste: () => castlePanel(), pompes: () => $('b-push').onclick(), cible });
+/** Le guide : trouver le château le plus facile, pas trop loin, et y voler. */
+async function cible() {
+  await refreshMap(); const my = map.find(p => p.me), force = TYPES.reduce((n, t) => n + (me.army[t] || 0) * UNITS[t].cost, 0) || 1, loin = p => Math.hypot(p.x - my.x, p.z - my.z), L = map.filter(p => !p.me && !p.ally && !p.fort && !p.besieged && (p.npc || p.rang) && !(p.shieldUntil > now())), facile = L.filter(p => p.npc && p.power < force * .5).sort((a, b) => loin(a) - loin(b))[0] || L.sort((a, b) => b.npc - a.npc || a.power - b.power)[0]; go('carte', facile?.id);
+}
+const casTabs = k => segs([['chateau', 'Améliorer'], ['journal', 'Journal et classement']], k, v => go('chateau', v === 'journal' ? v : null));
 function castlePanel() {
-  view = 'chateau'; const c = CASTLES[me.castle], n = me.castle < CASTLE_MAX && CASTLES[me.castle + 1], d = count(defenders(me.defense));
-  open(true, el('h2', {}, c.name), casTabs('chateau'), el('div', { class: 'facts' }, fact(`${count(me.army)}/${me.cap}`, 'soldats nourris'), fact(d + me.guests.reduce((n, g) => n + count(g.n), 0), 'en défense'), fact(me.glory, 'gloire')), me.menace && el('div', { class: 'box hot' }, el('b', {}, `${me.menace.name} marche sur ton château !`), el('small', {}, `${me.menace.n} soldat${s(me.menace.n)}, adversaire ${RANGS[me.menace.rang].name.toLowerCase()}. Mets tes soldats en défense, ou lève ton bouclier : ${PROTECT_REPS} pompes et il fait demi-tour.`), el('div', { class: 'row' }, el('button', { class: 'sm', onclick: () => go('armee', 'defense') }, 'Préparer ma défense'))),
-    el('button', { class: 'main', onclick: batir }, 'Construire et agrandir'), el('p', { class: 'note' }, `Pousse tes murs, ajoute une cour, une barbacane, une ferme ou tout un village dehors.${me.stock ? ` Tu as ${me.stock} de matériaux en réserve.` : ''}`),
-    el('div', { class: 'box', id: 'four' }, el('b', {}, `Boulangerie, niveau ${me.four} sur ${FOUR_MAX}`), el('small', {}, `Elle nourrit ${me.pain} soldats. Ton château peut en loger ${me.logis}.`), me.four < FOUR_MAX ? el('button', { class: 'sm', disabled: me.pts < FOURS[me.four + 1].cost, onclick: async () => { if (await act('four', {}, `Du pain pour ${FOURS[me.four + 1].pain} soldats !`)) { sfx.piece(); castlePanel(); } } }, `Agrandir le four : ${FOURS[me.four + 1].cost} pompes (${FOURS[me.four + 1].pain} soldats)`) : el('small', {}, 'C’est la plus grande boulangerie du royaume.')),
+  view = 'chateau'; page.liste([me.menace && el('div', { class: 'box hot' }, el('b', {}, `${me.menace.name} marche sur ton château !`), el('small', {}, `${me.menace.n} soldat${s(me.menace.n)}, adversaire ${RANGS[me.menace.rang].name.toLowerCase()}. Mets tes soldats en défense, ou lève ton bouclier : ${PROTECT_REPS} pompes et il fait demi-tour.`), el('div', { class: 'row' }, el('button', { class: 'sm', onclick: () => go('armee', 'defense') }, 'Préparer ma défense')))], [
     me.guests.length > 0 && el('div', { class: 'box' }, el('b', {}, 'Renforts de tes amis'), ...me.guests.map(g => el('small', {}, `${g.name} : ${TYPES.filter(t => g.n[t]).map(t => low(t, g.n[t])).join(', ')}`))),
-    n ? el('div', { class: 'box' }, el('b', {}, `Prochain niveau : ${n.name}`), el('small', {}, `Un domaine plus grand, ${n.cap} places au lieu de ${c.cap}, plus de tours, des murs plus solides et plus beaux, et des matériaux offerts.`)) : el('p', { class: 'note' }, 'Ton château est au niveau maximum. Même Vauban est jaloux.'),
-    n && el('button', { class: 'main', disabled: me.pts < n.cost, onclick: async () => { if (await act('agrandir', {}, `Ton château devient : ${n.name}.`)) castlePanel(); } }, me.pts < n.cost ? `Passer au niveau ${me.castle + 1} : ${n.cost} pompes (encore ${n.cost - me.pts})` : `Passer au niveau ${me.castle + 1} pour ${n.cost} pompes`),
+    el('h3', {}, 'Le reste'), el('button', { class: 'sm', onclick: () => go('chateau', 'journal') }, 'Journal et classement'), el('div', { class: 'facts' }, fact(`${count(me.army)}/${me.cap}`, 'soldats'), fact(count(defenders(me.defense)) + me.guests.reduce((n, g) => n + count(g.n), 0), 'en défense'), fact(me.glory, 'gloire')),
     el('button', { class: 'sm flagbtn', onclick: () => flagPanel() }, flagCanvas(me.flag, 60, 45), 'Changer mon drapeau'),
-    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; } }, isMute() ? 'Remettre le son' : 'Couper le son'), el('button', { class: 'sm', onclick: credits }, 'Crédits'), !DEMO && el('button', { class: 'sm', onclick: async () => { await act('sortie', {}); api.stop(); login(); } }, 'Se déconnecter')));
+    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; } }, isMute() ? 'Remettre le son' : 'Couper le son'), el('button', { class: 'sm', onclick: credits }, 'Crédits'), !DEMO && el('button', { class: 'sm', onclick: async () => { await act('sortie', {}); api.stop(); login(); } }, 'Se déconnecter'))]);
 }
 const fact = (a, b) => el('div', {}, el('b', {}, a), el('span', {}, b));
 
@@ -136,17 +138,18 @@ function portrait(type, arm = armOf(type, me.arms?.[type])) {
 
 // ---------- Armée ----------
 const CORPS = { 'Infanterie': ['soldat', 'garde', 'sapeur', 'tambour'], 'Tireurs': ['mousquetaire', 'tireur', 'grenadier'], 'Cavalerie': ['cavalier', 'dragon'], 'Artillerie': ['canon', 'mortier'] };
-let tab = 'recruter', corps = 'Infanterie'; const look = {}; // arme regardée, pas encore choisie
+let tab = 'recruter', corps = 'Infanterie'; const ouvert = new Set(), look = {}; // arme regardée, pas encore choisie
 const segs = (list, cur, set) => el('div', { class: 'seg' }, ...list.map(([k, n]) => el('button', { class: cur === k ? 'on' : '', onclick: () => { sfx.clic(); set(k); body.scrollTop = 0; } }, n)));
 function armyPanel() {
-  const seg = segs([['recruter', 'Recruter'], ['defense', 'Défense']], tab, k => { tab = k; armyPanel(); }); if (tab === 'defense') return defensePanel(seg); const cap = me.cap, tot = count(me.army);
+  const seg = segs([['recruter', 'Recruter'], ['defense', 'Placer ma défense']], tab, k => { tab = k; armyPanel(); }); if (tab === 'defense') return defensePanel(seg); const cap = me.cap, tot = count(me.army);
   open(false, el('h2', {}, 'Ton armée'), seg, el('p', { class: 'note' }, `${tot} soldat${s(tot)} sur ${cap}. ${me.pts} pompe${s(me.pts)} à dépenser.`), tot >= cap && el('div', { class: 'box' }, el('b', {}, me.pain <= me.logis ? 'Plus assez de pain !' : 'Ton château est plein !'), el('small', {}, me.pain <= me.logis ? `Ta boulangerie nourrit ${me.pain} soldats.${me.pain === me.logis ? ' Ton château est plein aussi.' : ' Agrandis-la pour en recruter plus.'}` : 'Il n’y a plus de lits. Agrandis ton château pour loger plus de soldats.'), me.pain < me.logis && me.four < FOUR_MAX ? el('button', { class: 'sm', disabled: me.pts < FOURS[me.four + 1].cost, onclick: async () => { if (await act('four', {}, `Du pain pour ${FOURS[me.four + 1].pain} soldats !`)) { sfx.piece(); armyPanel(); } } }, `Agrandir le four : ${FOURS[me.four + 1].cost} pompes`) : el('button', { class: 'sm', onclick: () => go('chateau') }, 'Voir mon château')), segs(Object.keys(CORPS).map(k => [k, k]), corps, k => { corps = k; armyPanel(); }), ...CORPS[corps].map(t => {
     const u = UNITS[t], l = me.train[t] || 1, tc = TRAIN_COST[l], mine = armOf(t, me.arms?.[t]), arm = look[t] || mine, A = ARMS[t][arm], own = !A.cost || me.owned.includes(`${t}.${arm}`), st = statsOf(t, arm), max = Math.min(cap - tot, Math.floor(me.pts / u.cost)), m = 1 + .15 * (l - 1), num = v => String(Math.round(v * 10) / 10).replace('.', ',');
     const buy = (n, txt) => el('button', { class: 'buy', disabled: n < 1 || n > max, title: tot + n > cap ? 'Plus de place ou plus de pain' : `${n * u.cost} pompes`, onclick: async () => { if (await act('recruter', { type: t, n })) { sfx.piece(); armyPanel(); } } }, txt);
-    return el('div', { class: 'unit' }, portrait(t, arm), el('div', { class: 'info' }, el('header', {}, el('b', {}, u.name), el('span', {}, `× ${me.army[t] || 0}`)), el('p', {}, u.desc), el('dl', {}, ...[['Vie', num(st.hp * m)], ['Dégâts', num(st.dmg * m)], ['Portée', `${num(st.range)} m`], ['Vitesse', num(st.speed)]].flatMap(([a, b]) => [el('div', {}, el('dt', {}, a), el('dd', {}, b))]))),
-      el('div', { class: 'arms' }, ...Object.entries(ARMS[t]).map(([k, q]) => { const o = !q.cost || me.owned.includes(`${t}.${k}`); return el('button', { class: (k === arm ? 'on' : '') + (k === mine ? ' eq' : ''), ariaPressed: k === arm, onclick: () => { sfx.clic(); look[t] = k; armyPanel(); } }, el('b', {}, q.name), el('small', {}, k === mine ? 'Équipée' : o ? 'À toi' : `${q.cost} pompes`)); })),
-      el('p', { class: 'note' }, A.desc), arm !== mine && el('button', { class: 'main', disabled: !own && me.pts < A.cost, onclick: async () => { if (await act('armer', { type: t, arme: arm }, `${u.plural} : ${A.name.toLowerCase()}, prêts !`)) { delete look[t]; sfx.piece(); armyPanel(); } } }, own ? 'Prendre cette arme' : me.pts < A.cost ? `Il te manque ${A.cost - me.pts} pompe${s(A.cost - me.pts)}` : `Acheter pour tous : ${A.cost} pompes`),
-      el('div', { class: 'row' }, buy(1, `Recruter : ${u.cost}`), buy(5, '+ 5'), max > 1 && buy(max, `+ ${max}`), el('button', { class: 'sm', disabled: l >= 5 || me.pts < tc, title: '+15 % de force et de vie pour tous', onclick: async () => { if (await act('entrainer', { type: t }, `${u.plural} : ${TRAIN_NAMES[l + 1]} !`)) armyPanel(); } }, l >= 5 ? 'Niveau max' : `Entraîner : ${tc}`)), el('p', { class: 'note' }, `Niveau ${l} sur 5 : ${TRAIN_NAMES[l].toLowerCase()}.`)); }));
+    const plus = ouvert.has(t); return el('div', { class: 'unit' }, portrait(t, arm), el('div', { class: 'info' }, el('header', {}, el('b', {}, u.name), el('span', {}, `Tu en as ${me.army[t] || 0}`)), el('p', {}, u.desc), plus && el('dl', {}, ...[['Vie', num(st.hp * m)], ['Dégâts', num(st.dmg * m)], ['Portée', `${num(st.range)} m`], ['Vitesse', num(st.speed)]].flatMap(([a, b]) => [el('div', {}, el('dt', {}, a), el('dd', {}, b))]))),
+      el('div', { class: 'row' }, buy(1, me.pts < u.cost ? `Il te manque ${u.cost - me.pts} pompe${s(u.cost - me.pts)}` : tot >= cap ? 'Plus de place' : `Recruter 1 : ${u.cost} pompes`), max >= 5 && buy(5, `Recruter 5 : ${u.cost * 5}`), max > 1 && max !== 5 && buy(max, `+ ${max}`)), el('button', { class: 'sm', ariaExpanded: plus, onclick: () => { sfx.clic(); plus ? ouvert.delete(t) : ouvert.add(t); armyPanel(); } }, plus ? 'Cacher les armes' : 'Armes et entraînement'),
+      plus && el('div', { class: 'arms' }, ...Object.entries(ARMS[t]).map(([k, q]) => { const o = !q.cost || me.owned.includes(`${t}.${k}`); return el('button', { class: (k === arm ? 'on' : '') + (k === mine ? ' eq' : ''), ariaPressed: k === arm, onclick: () => { sfx.clic(); look[t] = k; armyPanel(); } }, el('b', {}, q.name), el('small', {}, k === mine ? 'Équipée' : o ? 'À toi' : `${q.cost} pompes`)); })),
+      plus && el('p', { class: 'note' }, A.desc), plus && arm !== mine && el('button', { class: 'main', disabled: !own && me.pts < A.cost, onclick: async () => { if (await act('armer', { type: t, arme: arm }, `${u.plural} : ${A.name.toLowerCase()}, prêts !`)) { delete look[t]; sfx.piece(); armyPanel(); } } }, own ? 'Prendre cette arme' : me.pts < A.cost ? `Il te manque ${A.cost - me.pts} pompe${s(A.cost - me.pts)}` : `Acheter pour tous : ${A.cost} pompes`),
+      plus && el('div', { class: 'row' }, el('button', { class: 'sm', disabled: l >= 5 || me.pts < tc, title: '+15 % de force et de vie pour tous', onclick: async () => { if (await act('entrainer', { type: t }, `${u.plural} : ${TRAIN_NAMES[l + 1]} !`)) armyPanel(); } }, l >= 5 ? 'Niveau max' : `Entraîner tous : ${tc} pompes`)), plus && el('p', { class: 'note' }, `Entraînement ${l} sur 5 : ${TRAIN_NAMES[l].toLowerCase()}. Chaque niveau donne 15 % de force et de vie.`)); }));
 }
 const low = (t, n) => `${n} ${(n > 1 ? UNITS[t].plural : UNITS[t].name).toLowerCase()}`;
 function defensePanel(seg) {
@@ -214,13 +217,13 @@ function prepare(m, mode) {
   const draw = () => { const tot = have.reduce((n, t) => n + out(t), 0), stay = have.reduce((n, t) => n + home(t) + free(t), 0);
     open(false, el('h2', {}, team ? `À l’assaut : ${m.name}` : `Attaquer ${m.name}`), el('p', { class: 'note' }, team ? 'Choisis les soldats que tu amènes, en 3 bataillons au maximum. Pendant la bataille, chacun commande les siens en même temps.' : 'Répartis tes soldats en bataillons. Chacun recevra ses propres ordres pendant la bataille.'),
       el('div', { class: 'box' }, el('b', {}, `${tot} à l’attaque, ${stay} à la maison`), el('small', {}, stay ? 'Restent en défense : ' + have.filter(t => home(t) + free(t)).map(t => low(t, home(t) + free(t))).join(', ') + '.' : 'Attention : ton château sera vide, sans aucune défense !'),
-        have.some(t => home(t)) && el('div', { class: 'row' }, el('button', { class: 'sm', onclick: () => { for (const p of POST_KEYS) def[p] = {}; sent(); draw(); } }, 'Emmener tout le monde'))),
+        have.some(t => home(t)) && el('div', { class: 'row' }, el('button', { class: tot * 3 > stay ? 'sm' : 'main', onclick: () => { for (const p of POST_KEYS) def[p] = {}; sent(); draw(); } }, 'Emmener tout le monde'))),
       ...groups.map((g, i) => el('div', { class: 'bat', style: '--g:' + GCOL[i] }, el('header', {}, el('h3', {}, `Bataillon ${names[i]}`), (() => { const q = el('select', { ariaLabel: 'Point de départ', onchange: e => { g.side = e.target.value; } }, ...Object.keys(SIDES).map(k => el('option', { value: k }, nomme(k)))); q.value = g.side; return q; })()),
         ...have.filter(t => g.all || g.n[t] || !count(g.n)).map(t => step(UNITS[t].plural, g.n[t] || 0, (g.n[t] || 0) + free(t) + home(t), v => { g.n[t] = v; for (const p of ['donjon', 'porte', 'rempart']) while (free(t) < 0 && def[p][t] > 0) def[p][t]--; }, draw)), !g.all && count(g.n) > 0 && have.some(t => !g.n[t]) && el('button', { class: 'sm', onclick: () => { g.all = 1; draw(); } }, 'Ajouter d’autres soldats'))),
       groups.length < maxG && el('button', { class: 'sm', onclick: () => { groups.push({ side: devant === 'ouest' ? 'sud' : 'ouest', n: {} }); draw(); body.scrollTop = 1e6; } }, 'Ajouter un bataillon'),
       el('button', { class: 'main', disabled: !tot, onclick: async e => { e.target.disabled = true; wake(); const G = groups.filter(g => count(g.n)).map(({ side, n }) => ({ side, n })); if (JSON.stringify(def) !== JSON.stringify(me.defense)) { if (join?.mine && await act('assaut-quitter', { id: join.id }) == null) return draw(); if (join?.mine) join.mine = false; if (!await act('defense', { defense: def })) return draw(); }
         if (team) { const r = await act(join ? 'assaut-rejoindre' : 'assaut', { id: join ? join.id : m.id, groups: G }, join ? 'Tes troupes sont prêtes !' : 'Ton clan est appelé à l’assaut !'); if (r) { clan.take(r); sfx.tambour(); go('clan', 'assaut'); } else e.target.disabled = false; return; }
-        const r = await act('attaquer', { id: m.id, groups: G }); if (r) { groups = null; battle(r.battle); } else { groups = null; refreshMap(); } } }, team ? (join ? 'Rejoindre l’assaut' : 'Appeler le clan') : 'Marcher sur le château')); };
+        const r = await act('attaquer', { id: m.id, groups: G }); if (r) { groups = null; battle(r.battle); } else { groups = null; refreshMap(); } } }, !tot ? 'Choisis d’abord des soldats' : team ? (join ? 'Rejoindre l’assaut' : 'Appeler le clan') : 'Marcher sur le château')); };
   draw();
 }
 
@@ -264,7 +267,7 @@ async function begin(touch) {
   catch (e) { await w.stop(); if (work === w) work = null; $('w-prep').hidden = false; $('w-start').disabled = false; $('w-end').textContent = 'Retour'; $('w-err').textContent = e.message; if (e.status === 401) { $('work').hidden = true; login(); } }
 }
 $('w-start').onclick = () => begin(false); $('w-touch').onclick = () => begin(true);
-$('w-end').onclick = async () => { const w = work; work = null; $('work').hidden = true; document.body.classList.remove('sport'); if (w) { await w.stop(); if (w.n) toast(`Bravo ! ${w.n} pompe${s(w.n)} gagnée${s(w.n)}.`, 'good'); } if (view === 'armee') armyPanel(); if (view === 'chateau' && !sheet.hidden) castlePanel(); if (view === 'journal') journal(); if (view === 'clan' && !sheet.hidden) clan.show(); };
+$('w-end').onclick = async () => { const w = work; work = null; $('work').hidden = true; document.body.classList.remove('sport'); if (w) { await w.stop(); if (w.n) toast(`Bravo ! ${w.n} pompe${s(w.n)} gagnée${s(w.n)}.`, 'good'); } if (view === 'armee') armyPanel(); if (view === 'chateau' && !sheet.hidden) page.ouvert() ? page.encore() : castlePanel(); if (view === 'journal') journal(); if (view === 'clan' && !sheet.hidden) clan.show(); };
 
 // ---------- Clan ----------
 const clan = clanPage({ el, act, open, segs, step, fact, clock, now, toast, flagEdit, prepare: (id, r) => { const m = map.find(p => p.id === id), f = m ? Promise.resolve() : refreshMap(); f.then(() => { const q = map.find(p => p.id === id); if (q) prepare(q, { id: r.id, mine: r.mine, by: r.by }); }); }, watch: id => watch(id), low: (t, n) => low(t, n), me: () => me, body, call: (n, b) => api.call(n, b), isOpen: () => view === 'clan' && !sheet.hidden && !groups,
@@ -274,7 +277,7 @@ const clan = clanPage({ el, act, open, segs, step, fact, clock, now, toast, flag
 let fresh = DEMO;
 const SHOW = { name: '', color: '#1f479b', flag: { p: 'semis', a: 'azur', b: 'or', c: 'rien', t: 'or' }, arms: {}, castle: 3, plan: (() => { const P = MODELES.octogone.f(TAILLE[3] / PAS, 'p'); P.fosse = 3; return garnir(P, 3, ['boulangerie', 'moulin', 'chapelle', 'maison', 'maison', 'forge', 'mare', 'fontaine', 'poulailler', 'pommier', 'nichoir', 'potager', 'niche', 'nichoir', 'charrette', 'feu', 'rosier'], 4); })(), army: { soldat: 34, mousquetaire: 34, garde: 6, cavalier: 7, dragon: 4, canon: 2, tambour: 2 }, train: {}, defense: { rempart: { mousquetaire: 16 }, porte: { soldat: 8, garde: 2 }, donjon: { tambour: 1 } } };
 function login() {
-  chantier?.stop(); me = null; $('menace').hidden = $('hud').hidden = $('nav').hidden = sheet.hidden = $('find').hidden = true; $('auth').hidden = false; if (!(stage instanceof HomeScene) || stage.me !== SHOW) setStage(new HomeScene(R, SHOW, { show: true })); form();
+  chantier?.stop(); page.fin(); me = null; page.guide(); $('menace').hidden = $('hud').hidden = $('nav').hidden = sheet.hidden = $('find').hidden = true; $('auth').hidden = false; if (!(stage instanceof HomeScene) || stage.me !== SHOW) setStage(new HomeScene(R, SHOW, { show: true })); form();
 }
 function form() { $('a-ok').textContent = DEMO ? 'Commencer' : fresh ? 'Créer mon château' : 'Entrer dans mon château'; $('a-swap').textContent = fresh ? 'J’ai déjà un compte' : 'Première fois ? Créer mon compte'; $('a-swap').hidden = $('a-passbox').hidden = DEMO; $('a-pass').autocomplete = fresh ? 'new-password' : 'current-password'; $('a-pass').required = !DEMO; if (DEMO) $('a-sub').textContent = 'Démo solo : ton château contre l’ordinateur, sur cet appareil. Fais des pompes, lève une armée, prends leurs forts.'; }
 $('a-swap').onclick = () => { fresh = !fresh; $('a-err').textContent = ''; form(); };
@@ -292,7 +295,7 @@ function enter(m, isNew) {
   });
   // Page fermée en pleine bataille : on la termine avec les ordres déjà donnés.
   if (m.attacking && m.live) watch(m.attacking); else if (m.attacking) api.call('ordres', { id: m.attacking, list: [], done: true }).then(r => { setMe(r.me); const e = r.me.log[0]; toast(`Ta bataille s’est finie sans toi : ${r.res.win ? 'victoire' : 'défaite'} contre ${e.who}. Tu peux la revoir dans le journal.`, r.res.win ? 'good' : 'bad'); }).catch(() => {});
-  if (isNew) toast('Bienvenue ! Ton fort est protégé 20 minutes. Touche tout ce que tu vois dans ta cour, puis construis tes murs.', 'good');
+  if (isNew) toast('Bienvenue ! Ton fort est protégé 20 minutes. Suis tes missions pour apprendre à jouer.', 'good');
 }
 const part = [0, 0], bar = i => v => { part[i] = v; $('b-bar').style.transform = `scaleX(${part[0] * .6 + part[1] * .4})`; };
 try { await Promise.all([loadDecor(bar(0)), loadTroops(bar(1))]); } catch { $('b-txt').textContent = 'Le jeu n’a pas pu se charger. Vérifie ta connexion et recharge la page.'; throw new Error('chargement impossible'); }

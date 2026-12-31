@@ -54,7 +54,9 @@ Sans `DATABASE_URL`, les comptes disparaissent à chaque redémarrage du site.
 
 ### Construire son château
 
-Dans **Château > Construire et agrandir**, tout se fait au doigt ou à la souris, dans la vue 3D.
+Dans **Château**, chaque amélioration (niveau, murs, tours, taille, porte, fossé, boulangerie) tient sur une ligne : on touche, on voit le résultat en 3D avec le prix, puis on construit. Six missions guident les nouveaux joueurs.
+
+Pour tout placer soi-même : **Château > Ouvrir le chantier**. Tout s'y fait au doigt ou à la souris, dans la vue 3D.
 
 - **Pousser un mur** : touche-le, attrape la flèche jaune et tire. Le château s'agrandit et les murs voisins suivent.
 - **Agrandir** : « Tout élargir » gagne 3 mètres de chaque côté. Barbacane, basse-cour, bastion, faubourg, ferme et verger s'accrochent dehors, là où tu touches un « + ». La grande enceinte entoure tout.

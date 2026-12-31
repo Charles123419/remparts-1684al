@@ -6,6 +6,7 @@ import { GameError, no, int, type } from './base.js';
 import { clans } from './clans.js';
 import { seigneurs } from './seigneurs.js';
 import { depart, ancien, verifier, prix } from './plan.js';
+import { avance } from './missions.js';
 export { GameError };
 
 const ones = () => Object.fromEntries(TYPES.map(t => [t, 1]));
@@ -90,7 +91,7 @@ export class Game {
 
   // ---------- Ce que voit un joueur ----------
   viewMe(id) {
-    const p = this.me(id), now = this.now(), b = p.block, live = b.n && now - b.start < PROTECT_MS;
+    const p = this.me(id), now = this.now(), b = p.block, live = b.n && now - b.start < PROTECT_MS, g = avance(p); if (g !== (p.guide || 0)) { p.guide = g; this.put(p); }
     return { ...p, block: { n: live ? b.n : 0, until: live ? b.start + PROTECT_MS : 0 }, power: power(p.army, p.train, p.castle), besieged: this.besieged(id), cap: this.capOf(p), logis: this.logis(p), pain: FOURS[p.four].pain, menace: this.menaceOn(id), tag: this.clanOf(id)?.tag || null, clanFlag: this.clanOf(id)?.flag || null, away: this.awayTroops(id), guests: this.guests(id).map(({ p: q, n }) => ({ id: q.id, name: q.name, color: q.color, flag: q.flag, arms: q.arms, n })), attacking: this.attackOf(id)?.id || null, live: !!this.attackOf(id)?.live, now };
   }
   viewMap(id) {
