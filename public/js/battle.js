@@ -1,0 +1,221 @@
+// La bataille : affichage 3D du moteur + commandement des bataillons.
+import { THREE, daylight, Rig, Puffs, mat } from './gfx.js';
+import { Stage, field } from './world.js';
+import { buildCastle, terre } from './castle3d.js';
+import { Troops, team } from './soldiers3d.js';
+import { Sim, TICK, MAX_TICKS, CAPTURE_S, advance } from '../shared/sim.js';
+import { UNITS, TYPES, MAX_GROUPS, SIGNALS } from '../shared/rules.js';
+import { flagCanvas } from './flag.js';
+import { sfx } from './audio.js';
+
+const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+export const GCOL = ['#ff5a5a', '#5aa8ff', '#ffd24a', '#7ee081', '#d18bff', '#ff9d4a', '#62e0dc', '#ff8fc4', '#c9d66b', '#b9a4ff', '#f0b48a', '#9fd0ff'];
+const PCOL = GCOL.slice(6);   // une couleur par joueur ; les six premières sont pour mes bataillons
+const LAG = 2;   // en direct, l'écran suit l'horloge du serveur avec 0,2 s de retard : les ordres ont le temps d'arriver
+const DOING = { tenir: 'Tient sa position', aller: 'En marche', charger: 'Charge', entrer: 'Entre dans le château', cible: 'Démolit', replier: 'Se replie' };
+const ORDERS = [
+  ['entrer', 'Entrer', 'Passer la porte (ou une brèche) et prendre le drapeau'], ['porte', 'Forcer la porte', 'Attaquer la porte du château'],
+  ['charger', 'Charger', 'Foncer sur l’ennemi le plus proche'], ['tenir', 'Tenir', 'Rester sur place : 15 % de dégâts en moins'], ['replier', 'Replier', 'Quitter la bataille et sauver ces soldats']];
+
+/** Cratères laissés par les explosions. */
+class Scars {
+  constructor(scene, n = 48) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), im = g.createImageData(128, 128); for (let i = 0; i < 16384; i++) { const x = i % 128 - 64, y = (i >> 7) - 64, a = Math.atan2(y, x), d = Math.hypot(x, y) / 60 * (1 + .16 * Math.sin(a * 5 + 1) + .1 * Math.sin(a * 11) + (Math.random() - .5) * .12), k = Math.max(0, 1 - d); im.data.set([44, 34, 24, 255 * Math.min(.85, k * 1.7)], i * 4); } g.putImageData(im, 0, 0); this.t = new THREE.CanvasTexture(c); this.n = n; this.i = 0; this.m = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: this.t, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), n); this.m.material.userData.own = true; this.m.count = 0; this.m.frustumCulled = false; this.m.receiveShadow = true; scene.add(this.m); }
+  add(x, y, z, r) { const i = this.i++ % this.n; this.m.setMatrixAt(i, new THREE.Matrix4().makeRotationY(Math.random() * 6).scale(new THREE.Vector3(r, 1, r)).setPosition(x, y + .05 + i * .0006, z)); this.m.count = Math.min(this.i, this.n); this.m.instanceMatrix.needsUpdate = true; }
+  free() { this.t.dispose(); }
+}
+
+export class BattleScene extends Stage {
+  /** b = bataille renvoyée par le serveur ; hooks = { flush(list), end(over) }
+   *  Assaut commun en direct (b.live) : hooks = { now(), send(list), signal(k, x, z), resync(), end(over), quit() } */
+  constructor(R, b, root, hooks) {
+    super(R); this.b = b; this.root = root; this.hooks = hooks; this.co = !!b.live && !b.res; this.live = b.mine && !b.res; this.sim = new Sim(b.setup); this.log = this.co ? b.orders.slice() : this.live ? [] : b.orders; this.oi = 0; this.sent = 0;
+    this.lvl = b.setup.castle; this.T = terre(this.lvl, this.sim); this.sol = this.T.marche; this.light = daylight(this.scene, { span: 74 }); field(this.scene, b.setup.seed % 9 + 1, this.lvl, this.T); this.castle = buildCastle(this.lvl, b.defFlag, { plan: b.setup.plan, sim: b.setup.plan ? this.sim : null }); this.scene.add(this.castle.G);
+    this.puffs = new Puffs(this.scene); this.troops = new Troops(this.scene, this.sim.units.length + 4); { const A = b.parts || [{ color: b.attColor, flag: b.attFlag }], cols = new Set(A.map(p => p.color)), D = [{ color: b.defColor, flag: b.defFlag }, ...(b.setup.allies || [])]; this.teams = { A: A.map(p => team(p.color, p.flag)), D: D.map(p => team(cols.has(p.color) ? '#5a5048' : p.color, p.flag)) }; } this.haut = this.castle.haut;
+    this.r = this.sim.units.map(u => ({ y: u.high ? this.haut(u.x, u.z) : this.sol(u.x, u.z), yaw: Math.atan2(u.hx, u.hz), run: 0 })); this.balls = []; this.ballGeo = new THREE.SphereGeometry(.2, 8, 6); this.ballMat = new THREE.MeshStandardMaterial({ color: '#1d1d22', roughness: .4, metalness: .6 }); this.ballMat.userData.own = true;
+    const ring = new THREE.RingGeometry(.72, .92, 20).rotateX(-Math.PI / 2); this.rings = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), Math.max(1, this.sim.units.length)); this.rings.material.userData.own = true; this.rings.frustumCulled = false; this.rings.setColorAt(0, new THREE.Color(1, 1, 1)); this.scene.add(this.rings);
+    this.mark = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.5, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, depthWrite: false })); this.mark.material.userData.own = true; this.mark.visible = false; this.scene.add(this.mark);
+    this.here = b.parts?.map(p => p.in) || []; this.makeGroups();
+    this.sel = new Set(this.groups.length ? [0] : []); this.speed = 1; this.paused = true; this.acc = 0; this.shake = 0; this.ray = new THREE.Raycaster();
+    const S = this.sim.S; this.scars = new Scars(this.scene); this.rig = new Rig(this.cam, R.domElement, { x: 0, z: S * .5 + 11, dist: this.cam.aspect < .8 ? 108 : 80, yaw: .16, pitch: .6, min: 8, max: 135, pmin: .1, lim: 72, tap: (x, y) => this.tap(x, y) });
+    this.rig.floor = (x, z) => this.sol(x, z) - 1; this.ui(); this.inset(0, this.live ? 150 : 0); if (!this.live || this.co) this.paused = false; if (this.co) this.catchUp(Math.max(0, this.clockTick() - 1), true);
+  }
+  /** Le mur sur lequel se tenait ce soldat est-il tombé ? */
+  fallen(u) { return this.sim.b.some(b => { if (b.kind !== 'mur' || b.alive) return false; const x = u.x - b.x, z = u.z - b.z; return Math.abs(x * b.nx + z * b.nz) < 3.2 && Math.abs(x * b.nz - z * b.nx) < b.hw; }); }
+  /** La porte la plus proche des bataillons choisis (il peut y en avoir plusieurs). */
+  porte() { const u = this.sim.units[this.ids()[0]]; return ((this.sim.G && u ? this.sim.gateFor(u) : null) || this.sim.b.find(b => b.kind === 'porte' && b.alive) || this.sim.b[0]).id; }
+  /** Le mur, la tour ou la porte sous le doigt (le plus proche), quelle que soit son orientation. */
+  vise(ray) {
+    let hit = null, hd = Infinity; const o = ray.origin, d = ray.direction;
+    for (const b of this.sim.b) { const p = this.castle.parts[b.id]; if (!p || !b.alive) continue; const t = b.kind === 'tour', nx = t ? 0 : b.nx, nz = t ? 1 : b.nz, ox = o.x - b.x, oz = o.z - b.z; let a = 0, z = Infinity;
+      for (const [q, v, lo, hi] of [[ox * nz - oz * nx, d.x * nz - d.z * nx, t ? -2.4 : -b.hw, t ? 2.4 : b.hw], [ox * nx + oz * nz, d.x * nx + d.z * nz, t ? -2.4 : -1.7, t ? 2.4 : 1], [o.y, d.y, 0, p.h]]) { if (Math.abs(v) < 1e-9) { if (q < lo || q > hi) z = -1; continue; } const m = (lo - q) / v, n = (hi - q) / v; a = Math.max(a, Math.min(m, n)); z = Math.min(z, Math.max(m, n)); }
+      if (a < z && a < hd) { hd = a; hit = b.id; } }
+    return hit;
+  }
+  /** En assaut commun : mes bataillons, et (pour le chef) un bataillon par joueur absent. */
+  makeGroups() {
+    const S = this.b.setup.groups, of = f => this.sim.units.filter(u => u.side === 'A' && f(u)).map(u => u.id); if (!this.co) { this.groups = S.map((g, i) => ({ ids: of(u => u.group === i) })); return this.regroup(); }
+    const me = this.b.me, mine = (this.groups || []).filter(g => g.own === me); this.groups = mine.length ? mine : S.flatMap((g, i) => g.own === me ? [{ own: me, ids: of(u => u.group === i) }] : []); if (me === 0) this.b.parts.forEach((p, i) => { if (i && !this.here[i]) this.groups.push({ own: i, who: p.name, ids: of(u => u.own === i) }); }); this.regroup();
+  }
+  /** Couleur d'un bataillon : la mienne, ou celle du joueur absent que je mène. */
+  tint(i) { const g = this.groups[i]; return g?.who ? PCOL[g.own] : GCOL[(i ?? 0) % 6]; }
+  // ---------- Horloge partagée ----------
+  clockTick() { return (this.hooks.now() - this.b.live.start) / (TICK * 1000) - LAG; }
+  /** Refait toute la bataille jusqu'à `tick` : quand on arrive en retard, ou qu'un ordre est arrivé trop tard. */
+  catchUp(tick, first) {
+    if (!first) { this.sim = new Sim(this.b.setup); this.oi = 0; } this.oi = advance(this.sim, this.log, this.oi, Math.min(tick, MAX_TICKS + 1)); this.sim.events.length = 0; for (const b of this.sim.b) this.castle.ruin(b.id, !b.alive);
+    if (first) for (const u of this.sim.units) { const r = this.r[u.id]; r.y = u.high ? this.haut(u.x, u.z) : this.sol(u.x, u.z); r.yaw = Math.atan2(u.hx, u.hz); }
+  }
+  onOrder(i, o) { if (!this.co || i < this.log.length) return; if (i > this.log.length) return this.hooks.resync(); this.log.push(o); if (o.t < this.sim.tick) this.catchUp(this.sim.tick); }
+  /** L'état complet renvoyé par le serveur après une coupure. */
+  onState(b) { if (!this.co || b.res) return; const same = this.log.length <= b.orders.length && this.log.every((o, i) => o.t === b.orders[i].t && o.u.length === b.orders[i].u.length), old = this.log.length; this.log = b.orders.slice(); if (!same || this.log.slice(old).some(o => o.t < this.sim.tick)) this.catchUp(this.sim.tick); this.onParts(b.parts.map(p => p.in)); }
+  onParts(on) { const was = this.here; this.here = on; if (!this.co) return; on.forEach((v, i) => { if (v !== !!was[i] && i !== this.b.me) this.say(v ? `${this.b.parts[i].name} est là !` : `${this.b.parts[i].name} est parti : son sergent prend la suite.`, 2600); }); if (this.b.me === 0) { this.makeGroups(); for (const i of [...this.sel]) if (!this.groups[i]) this.sel.delete(i); this.drawCards(); } this.drawParts(); }
+  onSignal(e) { const p = this.b.parts[e.by], d = el('div', 'sig', ''); d.append(el('b', '', p.name), el('span', '', SIGNALS[e.k])); d.style.setProperty('--g', PCOL[e.by]); this.labels.append(d); this.sigs.push({ d, x: e.x, z: e.z, t: 0 }); this.beacon(e.x, e.z, PCOL[e.by]); sfx.ordre(); }
+  beacon(x, z, c) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.5, 1.6, 26, 16, 1, true).translate(0, 13, 0), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .5, side: THREE.DoubleSide, depthWrite: false, fog: false })); m.material.userData.own = true; m.position.set(x, this.sol(x, z), z); this.scene.add(m); this.beams.push({ m, t: 0 }); }
+  drawParts() {
+    if (!this.pl) return; const S = this.sim, n = this.b.parts.map(() => 0); for (const u of S.units) if (u.side === 'A' && u.alive && !u.gone) n[u.own]++;
+    this.pl.replaceChildren(...this.b.parts.map((p, i) => { const d = el('div', this.here[i] || p.bot ? '' : 'away'); d.style.setProperty('--g', PCOL[i]); d.append(flagCanvas(p.flag, 40, 30), el('b', '', p.name + (i === this.b.me ? ' (toi)' : p.bot ? ' (ordi)' : '')), el('span', '', n[i])); d.title = this.here[i] ? 'Il commande ses soldats' : 'Absent : son sergent commande'; return d; }));
+  }
+  regroup() { this.gof = {}; this.groups.forEach((g, i) => g.ids.forEach(id => this.gof[id] = i)); }
+
+  // ---------- Interface ----------
+  ui() {
+    const r = this.root; r.replaceChildren(); r.hidden = false;
+    const top = el('div', 'b-top'); this.tt = el('b', 'b-time'); const names = el('span', 'b-names', `${this.b.attName} attaque ${this.b.defName}`);
+    this.bp = el('button', 'sm', 'Pause'); this.bp.onclick = () => this.pause(); this.bs = el('button', 'sm', '×1'); this.bs.onclick = () => { this.speed = this.speed === 1 ? 2 : this.speed === 2 && !this.live ? 4 : 1; this.bs.textContent = '×' + this.speed; };
+    top.append(this.tt, names); if (!this.co) top.append(this.bp, this.bs); if (!this.live || this.co) { const q = el('button', 'sm', 'Quitter'); q.onclick = () => this.co ? this.hooks.quit() : this.hooks.end(null); top.append(q); }
+    this.bars = el('div', 'b-bars'); this.labels = el('div', 'b-labels'); this.msg = el('div', 'b-msg'); r.append(this.labels, top, this.msg); this.sigs = []; this.beams = []; this.names = []; this.pl = null;
+    if (this.b.parts?.length > 1) { this.pl = el('div', 'b-parts'); r.append(this.pl); this.msg.classList.add('bas'); this.drawParts(); }
+    if (this.live) {
+      this.cmd = el('div', 'b-cmd'); this.cards = el('div', 'b-cards'); this.ord = el('div', 'b-ord');
+      for (const [k, n, tip] of ORDERS) { const b = el('button', 'ord ' + k, n); b.title = tip; b.onclick = () => this.order(k === 'porte' ? { k: 'cible', b: this.porte() } : { k }); this.ord.append(b); }
+      const d = el('button', 'ord div', 'Diviser'); d.title = 'Envoyer une partie des soldats dans un nouveau bataillon'; d.onclick = () => this.split(); this.ord.append(d);
+      if (this.co && this.b.parts.length > 1) { const g = el('button', 'ord signal', 'Signaler'); g.title = 'Montrer un endroit à tes alliés'; g.onclick = () => this.signals(); this.ord.append(g); }
+      this.cmd.append(this.cards, this.ord); r.append(this.cmd); this.drawCards();
+      if (!this.co) { this.go = el('div', 'b-go'); const h = el('p', '', 'Choisis un bataillon, puis donne-lui un ordre : un bouton, un point du terrain, ou un mur à abattre.'); const b = el('button', 'main', 'À l’attaque !'); b.onclick = () => { this.go.remove(); this.go = null; this.pause(false); sfx.tambour(); }; this.go.append(h, b); r.append(this.go); }
+    }
+    this.gl = this.groups.map(() => null); this.bl = new Map(); this.flagL = null;
+  }
+  pause(v = !this.paused) { if (this.go) { this.go.remove(); this.go = null; } this.paused = v; this.bp.textContent = v ? 'Reprendre' : 'Pause'; this.say(v ? 'En pause : tu peux quand même donner des ordres.' : ''); }
+  say(t, ms = 0) { this.msg.textContent = t; clearTimeout(this.mt); if (ms) this.mt = setTimeout(() => { this.msg.textContent = this.paused && !this.go ? 'En pause : tu peux quand même donner des ordres.' : ''; }, ms); }
+  alive(i) { return this.groups[i].ids.map(id => this.sim.units[id]).filter(u => u.alive && !u.gone); }
+  drawCards() {
+    const all = el('button', 'card all' + (this.sel.size > 1 && this.sel.size === this.groups.length ? ' on' : ''), 'Tous'); all.onclick = () => { this.sel = new Set(this.groups.map((_, i) => i)); this.drawCards(); };
+    this.cards.replaceChildren(...this.groups.map((g, i) => {
+      const us = this.alive(i), b = el('button', 'card' + (this.sel.has(i) ? ' on' : '')); b.style.setProperty('--g', this.tint(i)); const n = {}; us.forEach(u => n[u.type] = (n[u.type] || 0) + 1);
+      b.append(el('b', '', g.who || ROMAN[i]), el('strong', '', us.length), el('span', '', TYPES.filter(t => n[t]).map(t => `${n[t]} ${n[t] > 1 ? UNITS[t].plural.toLowerCase() : UNITS[t].name.toLowerCase()}`).join(', ') || 'Hors de combat'), el('em', '', us.length ? DOING[this.doing(us)] : ''));
+      b.disabled = !us.length; b.onclick = e => { if (e.shiftKey || e.ctrlKey) this.sel.has(i) ? this.sel.delete(i) : this.sel.add(i); else this.sel = new Set([i]); sfx.clic(); this.drawCards(); }; return b;
+    }), ...(this.groups.length > 1 ? [all] : []));
+    this.sig = this.cardSig();
+  }
+  doing(us) { const c = {}; let best = 'tenir', n = 0; for (const u of us) { c[u.order] = (c[u.order] || 0) + 1; if (c[u.order] > n) { n = c[u.order]; best = u.order; } } return best; }
+  cardSig() { return this.groups.map((_, i) => { const u = this.alive(i); return u.length + this.doing(u); }).join(); }
+  ids() { return [...this.sel].flatMap(i => this.alive(i).map(u => u.id)); }
+
+  order(o) {
+    if (!this.live || this.sim.over) return; const u = this.ids(); if (!u.length) return this.say('Choisis d’abord un bataillon.', 2000);
+    const c = { t: this.sim.tick, ...o, u }; if (c.x != null) { c.x = Math.round(c.x * 10) / 10; c.z = Math.round(c.z * 10) / 10; }
+    if (this.co) { const out = []; for (let i = 0; i < u.length; i += 100) out.push({ ...c, u: u.slice(i, i + 100) }); this.hooks.send(out); } else
+    // L'ordre part au serveur ET s'applique ici : les deux moteurs restent identiques.
+    for (let i = 0; i < c.u.length; i += 100) { const p = { ...c, u: c.u.slice(i, i + 100) }; this.log.push(p); this.sim.command(p); }
+    sfx.ordre(); const b = this.sim.b[c.b]; if (o.k === 'cible' && b?.kind !== 'porte' && !u.some(i => this.sim.units[i].d[b.kind === 'mur' ? 'wall' : 'bld'] > .3)) this.say('Il faut des canons, des mortiers, des grenadiers ou des sapeurs pour abattre ça.', 3500);
+    const p = b ? [b.x, b.z] : o.k === 'aller' ? [o.x, o.z] : null; if (p) { this.mark.position.set(p[0], this.sol(p[0], p[1]) + .15, p[1]); this.mark.visible = true; this.markT = 0; this.mark.material.color.set(b ? '#ff4b4b' : '#fff'); } this.drawCards();
+  }
+  /** Choisir une phrase, puis toucher le terrain. */
+  signals() { if (this.sb) { this.sb.remove(); this.sb = null; return; } this.sb = el('div', 'b-sig'); SIGNALS.forEach((s, k) => { const b = el('button', 'sm', s); b.onclick = () => { this.sb.remove(); this.sb = null; this.sigK = k; this.say('Touche l’endroit à montrer.', 4000); }; this.sb.append(b); }); this.root.append(this.sb); }
+  tap(sx, sy) {
+    if (!this.live || this.sim.over) return; const c = this.R.domElement;
+    if (this.sigK != null) { const k = this.sigK; this.sigK = null; this.ray.setFromCamera(new THREE.Vector2(sx / c.clientWidth * 2 - 1, 1 - sy / c.clientHeight * 2), this.cam); const o = this.ray.ray, q = -o.origin.y / o.direction.y; this.say(''); if (q > 0) this.hooks.signal(k, Math.round(o.origin.x + o.direction.x * q), Math.round(o.origin.z + o.direction.z * q)); return; }
+    let best = null, bd = 26; for (const u of this.sim.units) if (u.alive && !u.gone) { const p = this.screen(u.x, this.r[u.id].y + 1, u.z), d = Math.hypot(p.x - sx, p.y - sy); if (d < bd) { bd = d; best = u; } }
+    if (best?.side === 'A') { if (this.gof[best.id] == null) return this.say(`Ces soldats sont à ${this.b.parts[best.own].name}.`, 1800); this.sel = new Set([this.gof[best.id]]); sfx.clic(); return this.drawCards(); }
+    if (best) return this.order({ k: 'charger' });
+    this.ray.setFromCamera(new THREE.Vector2(sx / c.clientWidth * 2 - 1, 1 - sy / c.clientHeight * 2), this.cam);
+    const hit = this.vise(this.ray.ray);
+    if (hit != null) return this.order({ k: 'cible', b: hit });
+    const o = this.ray.ray, k = -o.origin.y / o.direction.y; if (k > 0) this.order({ k: 'aller', x: o.origin.x + o.direction.x * k, z: o.origin.z + o.direction.z * k });
+  }
+  split() {
+    if (this.sel.size !== 1) return this.say('Choisis un seul bataillon à diviser.', 2200); const free = this.groups.findIndex((_, i) => !this.alive(i).length); if (this.groups.length >= MAX_GROUPS && free < 0) return this.say(`${MAX_GROUPS} bataillons au maximum.`, 2200);
+    const gi = [...this.sel][0], us = this.alive(gi); if (us.length < 2) return this.say('Ce bataillon est trop petit.', 2200); const was = this.paused; this.paused = true;
+    const box = el('div', 'b-split'), n = {}; box.append(el('h3', '', 'Qui part dans le nouveau bataillon ?'));
+    for (const t of TYPES) { const m = us.filter(u => u.type === t).length; if (!m) continue; n[t] = Math.floor(m / 2); const row = el('div', 'step'), v = el('b', '', `${n[t]} / ${m}`); const st = d => { n[t] = Math.max(0, Math.min(m, n[t] + d)); v.textContent = `${n[t]} / ${m}`; }; const a = el('button', 'sm', '−'), b = el('button', 'sm', '+'); a.setAttribute('aria-label', 'Moins'); b.setAttribute('aria-label', 'Plus'); a.onclick = () => st(-1); b.onclick = () => st(1); row.append(el('span', '', UNITS[t].plural), a, v, b); box.append(row); }
+    const ok = el('button', 'main', 'Diviser'), no = el('button', 'sm', 'Annuler'), end = () => { box.remove(); this.paused = was; }; no.onclick = end;
+    ok.onclick = () => { const mv = []; for (const t in n) mv.push(...us.filter(u => u.type === t).slice(0, n[t]).map(u => u.id)); if (mv.length && mv.length < us.length) { this.groups[gi].ids = this.groups[gi].ids.filter(i => !mv.includes(i)); let k = free >= 0 ? free : this.groups.length; this.groups[k] = { ids: mv, own: this.groups[gi].own }; this.regroup(); this.sel = new Set([k]); this.drawCards(); this.say('Nouveau bataillon prêt : donne-lui un ordre.', 2500); } end(); };
+    const f = el('div', 'row'); f.append(no, ok); box.append(f); this.root.append(box);
+  }
+
+  // ---------- Effets ----------
+  vol(x, z) { return Math.min(1, 45 / (this.rig.dist + Math.hypot(x - this.rig.x, z - this.rig.z) * .6)); }
+  smoke(x, y, z, ux, uz, big) { const P = this.puffs, n = big > 1 ? 16 : 5; for (let i = 0; i < n; i++) { const v = 2 + Math.random() * 5; P.add(x, y, z, { vx: ux * v * big + (Math.random() - .5) * big, vz: uz * v * big + (Math.random() - .5) * big, vy: .3 + Math.random() * .8, r: .28 * big, grow: 1.7 * big, a: .62, life: 1.6 + Math.random() * 2.2 * big, drag: 2.8, c: i % 3 ? '#dedad2' : '#f3efe6' }); } P.add(x, y, z, { r: .9 * big, grow: .5, a: 1, life: .09, c: '#ffc65c' }); P.add(x + ux * .4 * big, y, z + uz * .4 * big, { r: .5 * big, grow: .3, a: 1, life: .07, c: '#fff4cf' }); }
+  ball(o) { const m = new THREE.Mesh(this.ballGeo, o.stone ? mat('pierre') : this.ballMat); m.scale.setScalar(o.s || 1); m.castShadow = true; this.scene.add(m); this.balls.push({ m, t: 0, ...o }); }
+  blast(x, y, z, k, col = '#9b8a68') { // k = taille de l'explosion
+    const P = this.puffs; P.add(x, y + .4, z, { r: 2.6 * k, grow: 1.6, a: 1, life: .15, c: '#ffb347' }); P.add(x, y + .5, z, { r: 1.3 * k, grow: .8, a: 1, life: .1, c: '#fff3c9' }); P.burst(x, y + .3, z, 8, 4 * k, { vy: 3.4 * k, r: .55 * k, grow: 2.5 * k, a: .6, life: 1.7, drag: 1.9, c: col }); P.burst(x, y + .3, z, 5, 2 * k, { vy: 2 * k, r: .5 * k, grow: 2 * k, a: .55, life: 2.4, drag: 1.5, c: '#4a443d' }); P.burst(x, y + .2, z, 12, 7 * k, { vy: 8 * k, g: 14, r: .15, grow: 0, a: 1, life: 1, drag: .2, c: '#4b4236' }); sfx.boum(this.vol(x, z) * .7 * Math.min(1.3, k)); this.shake = Math.max(this.shake, .2 * k * this.vol(x, z));
+  }
+  fx() {
+    const P = this.puffs, S = this.sim; for (const e of S.events) switch (e.e) {
+      case 'tir': {
+        const gun = e.t === 'canon' || e.t === 'mortier', tour = e.t === 'tour', g0 = tour ? 0 : e.high ? this.haut(e.x, e.z) : this.sol(e.x, e.z), y = tour ? (this.castle.parts.find((p, i) => p && Math.abs(this.sim.b[i].x - e.x) + Math.abs(this.sim.b[i].z - e.z) < .1)?.h || 9) * .62 : g0 + (e.t === 'canon' ? 1.0 : e.t === 'mortier' ? .9 : /cavalier|dragon/.test(e.t) ? 2.1 : 1.45), dx = e.tx - e.x, dz = e.tz - e.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, o = e.t === 'canon' ? 1.7 : tour ? 3 : 1.15, x0 = e.x + ux * o, z0 = e.z + uz * o, ty = e.thigh ? this.haut(e.tx, e.tz) + .9 : e.bld ? 2.4 : this.sol(e.tx, e.tz) + .3, T = Math.max(TICK, e.T || 0);
+        if (e.s === 'balle') { this.smoke(x0, y, z0, ux, uz, tour ? 1.5 : 1); for (let i = 1; i < 6; i++) P.add(x0 + dx * i / 6, y + (ty + .9 - y) * i / 6, z0 + dz * i / 6, { r: .09, grow: 0, a: .6, life: .07, c: '#ffe9b0' }); sfx.mousquet(this.vol(e.x, e.z) * .8); }
+        else if (e.s === 'boulet') { this.smoke(x0, y, z0, ux, uz, 2.4); P.burst(e.x, g0 + .2, e.z, 5, 3, { vy: .5, r: .5, grow: 1.6, a: .4, life: 1.2, c: '#a8946c' }); this.ball({ T, a: [x0, y, z0], b: [e.tx, ty, e.tz], arc: d * .03, s: .55, trail: 1 }); sfx.canon(this.vol(e.x, e.z)); this.shake = Math.max(this.shake, .12 * this.vol(e.x, e.z)); }
+        else if (e.s === 'mitraille') { this.smoke(x0, y, z0, ux, uz, 2.6); for (let i = 0; i < 26; i++) { const a = (Math.random() - .5) * .42, v = 45 + Math.random() * 25, cx = ux * Math.cos(a) - uz * Math.sin(a), cz = uz * Math.cos(a) + ux * Math.sin(a); P.add(x0, y, z0, { vx: cx * v, vz: cz * v, vy: -.5 - Math.random() * 2.5, drag: .4, r: .1, grow: 0, a: .9, life: Math.min(.5, d / 45), c: '#ffdf9a' }); if (i % 3 === 0) { const q = d * (.75 + Math.random() * .4); P.add(e.x + cx * q, .2, e.z + cz * q, { vy: 1.6, r: .25, grow: .9, a: .5, life: .7, c: '#a8946c' }); } } sfx.canon(this.vol(e.x, e.z)); }
+        else if (e.s === 'bombe') { for (let i = 0; i < 14; i++) P.add(e.x + ux * .4, g0 + 1.1, e.z + uz * .4, { vx: ux * 2 + (Math.random() - .5) * 1.6, vz: uz * 2 + (Math.random() - .5) * 1.6, vy: 3 + Math.random() * 6, r: .6, grow: 3, a: .6, life: 2 + Math.random() * 1.5, drag: 2.4, c: '#dedad2' }); P.add(e.x, g0 + 1.3, e.z, { r: 2, grow: .6, a: 1, life: .1, c: '#ffc65c' }); this.ball({ T, a: [e.x, g0 + 1.1, e.z], b: [e.tx, ty, e.tz], arc: d * .42, s: .85, trail: 2 }); sfx.canon(this.vol(e.x, e.z) * .8); }
+        else if (e.s === 'grenade') this.ball({ T, a: [x0, g0 + 1.7, z0], b: [e.tx, ty, e.tz], arc: d * .28, s: .38, trail: 2 });
+        else if (e.s === 'petard') P.burst(e.tx, 1, e.tz, 4, 1, { vy: 1, r: .2, grow: .5, a: .7, life: .6, c: '#ffcf6a' });
+        break;
+      }
+      case 'boum': {
+        const st = e.b != null, y = st ? 2 : e.high ? this.haut(e.x, e.z) : this.sol(e.x, e.z); if (e.s === 'balle' || e.s === 'mitraille') { P.burst(e.x, st ? 2 : y + .2, e.z, 2, 1.5, { vy: 1.5, r: .16, grow: .7, a: .6, life: .5, c: '#b8ab95' }); break; }
+        const k = { boulet: .75, bombe: 1.5, petard: 1.7, grenade: .85 }[e.s] || 1; if (e.s === 'boulet' && !st) { P.burst(e.x, y, e.z, 9, 4, { vy: 5, r: .35, grow: 1.6, a: .6, life: 1.2, drag: 1.8, c: '#8d7a58' }); P.burst(e.x, y, e.z, 10, 5, { vy: 7, g: 14, r: .13, grow: 0, a: 1, life: .9, drag: .2, c: '#4b4236' }); sfx.boum(this.vol(e.x, e.z) * .5); } else this.blast(e.x, y, e.z, k, st ? '#cfc4ae' : '#9b8a68');
+        if (!st && !e.high) this.scars.add(e.x, y, e.z, 1.1 + k * .9); break;
+      }
+      case 'ruine': { const b = S.b[e.b]; this.castle.ruin(e.b); const L = b.kind === 'tour' ? 3 : b.hw; for (let i = 0; i < 70; i++) { const o = (Math.random() * 2 - 1) * L; P.add(b.x + (b.kind === 'tour' ? Math.random() * 4 - 2 : b.nz * o), Math.random() * (b.kind === 'tour' ? 9 : 5), b.z + (b.kind === 'tour' ? Math.random() * 4 - 2 : -b.nx * o), { vx: (Math.random() - .5) * 7 + b.nx * 2, vz: (Math.random() - .5) * 7 + b.nz * 2, vy: .5 + Math.random() * 2, r: 1.2, grow: 5, a: .6, life: 2 + Math.random() * 3, drag: 1.3, c: b.kind === 'porte' ? '#a48a68' : i % 3 ? '#c9bda6' : '#a59a86' }); } if (b.kind !== 'porte') for (let i = 0; i < 16; i++) { const o = (Math.random() * 2 - 1) * L, x = b.x + (b.kind === 'tour' ? Math.random() * 4 - 2 : b.nz * o), z = b.z + (b.kind === 'tour' ? Math.random() * 4 - 2 : -b.nx * o), q = Math.random() * 6 - 1; this.ball({ T: .7 + Math.random() * .7, a: [x, 2 + Math.random() * 4, z], b: [x + b.nx * q + Math.random() * 2 - 1, .1, z + b.nz * q + Math.random() * 2 - 1], arc: 1.5, s: .8 + Math.random() * 1.6, stone: 1 }); } sfx.ruine(this.vol(b.x, b.z) + .2); this.shake = .6; this.say(b.kind === 'porte' ? 'La porte a cédé !' : b.kind === 'mur' ? 'Une brèche est ouverte dans le mur !' : 'Une tour s’écroule !', 3000); break; }
+      case 'choc': { const y = this.sol(e.x, e.z) + 1.3; P.burst(e.x, y, e.z, 3, 3, { vy: 2, g: 9, r: .06, grow: 0, a: 1, life: .25, c: '#fff1c4' }); if (Math.random() < .6) sfx.choc(this.vol(e.x, e.z)); break; }
+      case 'cogne': P.burst(e.x, 1.4, e.z, 3, 2, { vy: 2.5, g: 7, r: .12, grow: .4, life: .6, c: '#b39a75' }); if (Math.random() < .4) sfx.cogne(this.vol(e.x, e.z)); break;
+      case 'charge': P.burst(e.x, this.sol(e.x, e.z) + .3, e.z, 6, 4, { vy: 1, r: .5, grow: 1.6, a: .45, life: 1, c: '#a8946c' }); break;
+      case 'pierre': this.ball({ T: .45, a: [e.x, this.haut(e.x, e.z) + 1.5, e.z], b: [e.tx, .5, e.tz], arc: .6, s: 1, stone: 1 }); break;
+      case 'mort': { const u = S.units[e.u]; P.burst(u.x, this.r[u.id].y + .3, u.z, 4, 1.5, { vy: .6, r: .4, grow: 1.2, a: .35, life: .9, c: '#a8946c' }); }
+    }
+    this.feu();
+  }
+  /** Bombes incendiaires : flammes et fumée noire tant que le feu brûle. */
+  feu() { const P = this.puffs; for (const f of this.sim.fires) { const n = Math.min(4, f.r * .8); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * f.r, x = f.x + Math.cos(a) * q, z = f.z + Math.sin(a) * q, y = this.sol(x, z); P.add(x, y + .2, z, { vy: 1.6 + Math.random() * 1.6, r: .55, grow: -.2, a: .85, life: .45 + Math.random() * .3, drag: .5, c: ['#ff8a2a', '#ffb648', '#ff6a1c'][i % 3] }); if (Math.random() < .22) P.add(x, y + 1.2, z, { vx: .6, vy: 2.2, r: .7, grow: 2.6, a: .38, life: 2.6, drag: .4, c: '#2f2a26' }); } } }
+  tag(d, x, y, z) { const p = this.screen(x, y, z); d.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%)`; d.hidden = !p.ok; }
+
+  /** En direct : avance jusqu'à l'heure du serveur. */
+  pace(dt) {
+    const T = this.clockTick(), go = -LAG - T, S0 = this.sim; if (go > 0) { const s = Math.ceil(go / 10); if (s !== this.cd) { this.cd = s; this.say(this.live ? `L’assaut commence dans ${s}… Choisis un bataillon et prépare tes ordres.` : `L’assaut commence dans ${s}…`); if (s <= 3) sfx.clic(); } } else if (this.cd) { this.cd = 0; this.say('À l’attaque !', 1800); sfx.tambour(); }
+    if (T - S0.tick > 60) this.catchUp(Math.floor(T) - 1); const S = this.sim; let n = 0; while (S.tick < T && n++ < 12 && !S.over) { while (this.oi < this.log.length && this.log[this.oi].t <= S.tick) S.command(this.log[this.oi++]); S.step(); this.fx(); } this.frac = Math.max(0, Math.min(1, T - S.tick + 1)); if (T < 0) this.frac = 1; return S;
+  }
+  update(dt, t) {
+    let S = this.sim; if (this.co) S = this.pace(dt); else if (!this.paused && !S.over) { this.acc += dt * this.speed; let n = 0; while (this.acc >= TICK && n++ < 6 && !S.over) { this.acc -= TICK; if (!this.live) while (this.oi < this.log.length && this.log[this.oi].t <= S.tick) S.command(this.log[this.oi++]); S.step(); this.fx(); } if (n >= 6) this.acc = 0; }
+    if (this.live && !this.co && this.log.length > this.sent && (t - (this.lastSend || 0) > 2)) { this.lastSend = t; const l = this.log.slice(this.sent); this.sent = this.log.length; this.hooks.flush(l); }
+    if (S.over && !this.ended) { this.ended = true; this.paused = true; this.endT = 0; const l = this.log.slice(this.sent); this.sent = this.log.length; this.last = l; const w = S.over; this.sb?.remove(); this.say(!this.live && this.co ? (w.win ? 'Le château est tombé !' : 'La garnison a tenu !') : w.win ? (w.why === 'drapeau' ? 'Le drapeau est à nous !' : 'La garnison est vaincue !') : { repli: 'Tes troupes se sont repliées.', decime: 'Ton armée est tombée.', temps: 'La nuit tombe : le siège est levé.' }[w.why]); this.cmd?.remove(); }
+    if (this.ended && (this.endT += dt) > 2.4 && !this.done) { this.done = true; this.hooks.end(S.over, this.last); }
+
+    this.clock(t); const a = S.over ? 1 : this.co ? this.frac : Math.min(1, this.acc / TICK), T = this.troops, dtS = this.paused ? 0 : dt * this.speed, now = (S.tick + a) * TICK; T.begin(now); let ri = 0; const m4 = new THREE.Matrix4(), col = new THREE.Color();
+    for (const u of S.units) {
+      if (u.gone) continue; const r = this.r[u.id], big = u.d.mount || u.d.big, x = u.px + (u.x - u.px) * (u.alive ? a : 1), z = u.pz + (u.z - u.pz) * (u.alive ? a : 1), Y = Math.atan2(u.hx, u.hz); let d = Y - r.yaw; d -= Math.round(d / 6.2832) * 6.2832; r.yaw += d * Math.min(1, dtS * 9);
+      const sp = u.alive ? Math.hypot(u.x - u.px, u.z - u.pz) / TICK : 0; r.run += sp * dtS; r.sp = (r.sp || 0) + (sp - (r.sp || 0)) * Math.min(1, dt * 10); const up = u.high && !(u.alive ? 0 : this.fallen(u)); r.y += ((up ? this.haut(x, z) : this.sol(x, z)) - r.y) * Math.min(1, dtS * (u.high ? 6 : 14));
+      const atk = u.atkT == null ? 99 : now - u.atkT * TICK; T.draw(u.type, u.d.arme, x, r.y, z, r.yaw, this.teams[u.side][u.own], { id: u.id, t: now, run: r.run, speed: r.sp, atk, cd: u.d.cd, aim: !!u.foe || atk < u.d.cd * 1.4, mel: !!u.mel, fight: atk < u.d.cd * 1.4 + .6, cheer: !!S.over && (S.over.win ? 'A' : 'D') === u.side, dead: u.alive ? -1 : now - u.deadT * TICK });
+      if (u.side === 'A' && u.alive) { const g = this.gof[u.id]; if (this.co ? g != null && this.sel.has(g) : !this.live || this.sel.has(g)) { m4.makeScale(big ? 1.9 : 1, 1, big ? 1.9 : 1).setPosition(x, r.y + .09, z); this.rings.setMatrixAt(ri, m4); this.rings.setColorAt(ri++, col.set(this.tint(g) || '#fff')); } }
+    }
+    T.end(); this.rings.count = ri; this.rings.instanceMatrix.needsUpdate = true; this.rings.instanceColor.needsUpdate = true;
+    this.balls = this.balls.filter(b => { b.t += dtS; const k = b.t / b.T; if (k >= 1) { b.m.removeFromParent(); return false; } if (b.trail && !this.paused) this.puffs.add(b.m.position.x, b.m.position.y, b.m.position.z, { r: b.trail > 1 ? .22 : .16, grow: .5, a: .4, life: .6, c: b.trail > 1 ? '#cfc8bd' : '#e6e1d8' }); b.m.position.set(b.a[0] + (b.b[0] - b.a[0]) * k, b.a[1] + (b.b[1] - b.a[1]) * k + Math.sin(k * Math.PI) * b.arc, b.a[2] + (b.b[2] - b.a[2]) * k); return true; });
+    if (this.mark.visible) { this.markT += dt; const k = this.markT / .8; this.mark.scale.setScalar(1.6 - k * .7); this.mark.material.opacity = 1 - k; if (k > 1) this.mark.visible = false; }
+    this.castle.tick(t); this.light.tick(t); this.puffs.update(dtS || dt * .05, this.px); this.rig.update(dt); if (this.shake > .01) { this.cam.position.x += (Math.random() - .5) * this.shake; this.cam.position.y += (Math.random() - .5) * this.shake; this.shake *= Math.exp(-dt * 6); }
+    this.cam.updateMatrixWorld();
+    // étiquettes
+    const left = Math.max(0, MAX_TICKS - S.tick) * TICK; this.tt.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    this.groups.forEach((g, i) => { const us = this.alive(i); let d = this.gl[i]; if (!us.length) { if (d) { d.remove(); this.gl[i] = null; } return; } if (!d) { d = this.gl[i] = el('div', 'tag'); d.style.setProperty('--g', this.tint(i)); this.labels.append(d); } d.textContent = g.who || ROMAN[i % 12]; let x = 0, z = 0; for (const u of us) { x += u.x; z += u.z; } x /= us.length; z /= us.length; let c = us[0], cd = 1e9; for (const u of us) { const q = (u.x - x) ** 2 + (u.z - z) ** 2; if (q < cd) { cd = q; c = u; } } this.tag(d, c.x, this.r[c.id].y + 4.1, c.z); d.classList.toggle('on', this.sel.has(i) && this.live); });
+    if (this.co) {
+      // le nom de chaque allié flotte au-dessus de sa troupe
+      this.b.parts.forEach((p, i) => { let d = this.names[i], n = 0, x = 0, z = 0; if (i !== this.b.me && !this.groups.some(g => g.own === i)) for (const u of S.units) if (u.side === 'A' && u.own === i && u.alive && !u.gone) { n++; x += u.x; z += u.z; } if (!n) { if (d) { d.remove(); this.names[i] = null; } return; } x /= n; z /= n; let c = null, cd = 1e9; for (const u of S.units) if (u.side === 'A' && u.own === i && u.alive && !u.gone) { const q = (u.x - x) ** 2 + (u.z - z) ** 2; if (q < cd) { cd = q; c = u; } } if (!d) { d = this.names[i] = el('div', 'tag who', p.name); d.style.setProperty('--g', PCOL[i]); this.labels.append(d); } this.tag(d, c.x, this.r[c.id].y + 4.1, c.z); });
+      this.sigs = this.sigs.filter(s => { if ((s.t += dt) > 6) { s.d.remove(); return false; } this.tag(s.d, s.x, this.sol(s.x, s.z) + 7, s.z); return true; }); this.beams = this.beams.filter(s => { if ((s.t += dt) > 6) { s.m.removeFromParent(); s.m.geometry.dispose(); s.m.material.dispose(); return false; } s.m.material.opacity = .5 * Math.min(1, (6 - s.t) / 1.5) * (.75 + .25 * Math.sin(s.t * 6)); return true; });
+      if ((this.pt = (this.pt || 0) + dt) > .5) { this.pt = 0; this.drawParts(); }
+    }
+    for (const b of S.b) { let d = this.bl.get(b.id); const show = b.alive && b.hitT != null && S.tick - b.hitT < 50; if (!show) { if (d) { d.remove(); this.bl.delete(b.id); } continue; } if (!d) { d = el('div', 'hp'); d.append(el('i')); this.bl.set(b.id, d); this.labels.append(d); } d.firstChild.style.width = 100 * b.hp / b.max + '%'; this.tag(d, b.x, this.castle.parts[b.id].h, b.z); }
+    if (S.capture > 0 && !S.over) { this.flagL ??= (() => { const d = el('div', 'cap'); this.labels.append(d); return d; })(); this.flagL.textContent = `Drapeau ${Math.min(100, Math.round(S.capture / CAPTURE_S * 100))} %`; this.tag(this.flagL, S.flag.x, 6.6, S.flag.z); } else if (this.flagL) { this.flagL.remove(); this.flagL = null; }
+    if (this.live && !S.over && this.cardSig() !== this.sig) { for (const i of [...this.sel]) if (!this.alive(i).length) this.sel.delete(i); if (!this.sel.size) { const i = this.groups.findIndex((_, i) => this.alive(i).length); if (i >= 0) this.sel.add(i); } this.drawCards(); }
+  }
+  free() { clearTimeout(this.mt); this.root.replaceChildren(); this.root.hidden = true; for (const b of this.balls) b.m.removeFromParent(); this.ballGeo.dispose(); this.ballMat.dispose(); this.scars.free(); super.free(); }
+}

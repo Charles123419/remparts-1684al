@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Remparts 1684</title>
+<meta name="claude:search" content="Jeu de stratégie en 3D situé en 1684 : on fait des pompes devant la caméra pour gagner de quoi recruter des soldats et agrandir son château fort. On place ses défenseurs, on attaque d'autres forts sur une grande carte et on commande ses bataillons en direct. Jeu de siège, château, armée et sport.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b1114">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="gl" aria-label="Vue 3D du jeu"></canvas>
+
+<div id="tags" aria-hidden="true"></div>
+
+<header id="hud" hidden>
+  <div class="who"><canvas id="h-flag" width="104" height="78" aria-hidden="true"></canvas><div><b id="h-name"></b><span id="h-castle"></span></div></div>
+  <div class="purse" title="Pompes à dépenser"><b id="h-pts">0</b><span>pompes</span></div>
+  <button id="h-shield" class="shield"><b></b><span></span></button>
+</header>
+
+<form id="find" hidden role="search"><div><input id="f-in" type="search" placeholder="Chercher un joueur" aria-label="Pseudo du joueur à chercher sur la carte" autocomplete="off" enterkeyhint="search" maxlength="18"><button type="submit">Trouver</button></div><div id="f-list" hidden></div><button type="button" id="f-me">Voir mon château</button></form>
+
+<button id="menace" hidden></button>
+
+<section id="sheet" hidden aria-live="polite"><button id="s-close" class="x" aria-label="Fermer">×</button><div id="s-body"></div></section>
+
+<nav id="nav" hidden>
+  <button data-v="chateau">Château</button><button data-v="armee">Armée</button>
+  <button id="b-push" class="push">Faire des pompes</button>
+  <button data-v="carte">Carte</button><button data-v="clan" id="b-clan">Clan</button>
+</nav>
+
+<div id="battle" hidden></div>
+
+<section id="work" hidden>
+  <div class="stage"><video id="w-video" playsinline muted></video><canvas id="w-canvas"></canvas><div class="gauge" aria-hidden="true"><i id="w-gauge"></i></div>
+    <div class="tally"><b id="w-count">0</b><span id="w-shield"></span></div><p id="w-hint" role="status"></p></div>
+  <div class="prep" id="w-prep">
+    <h2>Tes muscles paient ton armée</h2>
+    <svg viewBox="0 0 320 110" role="img" aria-label="Une personne en position de pompe, filmée de côté par un téléphone posé au sol"><path d="M0 98h320" stroke="#7a4a44" stroke-width="3"/><g fill="none" stroke="#f6ece0" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"><path d="M88 58 168 70 246 90"/><path d="M92 60 90 92"/></g><circle cx="72" cy="46" r="13" fill="#f6ece0"/><path d="M20 94 32 62" stroke="#8fd0ff" stroke-width="7" stroke-linecap="round"/><path d="M36 68 170 38M32 82 200 100" stroke="#8fd0ff" stroke-width="1.5" stroke-dasharray="4 5"/></svg>
+    <ul><li>Pose ton téléphone ou ton ordinateur au sol, à deux mètres, un peu sur le côté.</li><li>On doit voir ta tête, tes bras et ton dos.</li><li>Descends bien, puis tends les bras : l’IA compte à voix haute.</li></ul>
+    <p class="note">La vidéo reste dans ton appareil : rien n’est enregistré ni envoyé, seulement le nombre de pompes. Fais des pauses, et arrête si tu as mal.</p>
+    <p id="w-err" class="err" role="alert"></p>
+    <button id="w-start" class="main">Allumer la caméra</button><button id="w-touch" class="sm" hidden>Sans caméra : compter avec le nez</button>
+  </div>
+  <button id="w-end" class="main end">Terminer</button>
+</section>
+
+<section id="auth" hidden>
+  <div class="card0"><h1>Remparts 1684</h1><p id="a-sub">Fais des pompes, lève une armée, prends les châteaux de tes amis.</p>
+  <form id="a-form"><label for="a-name">Pseudo</label><input id="a-name" name="username" autocomplete="username" maxlength="18" required>
+  <div id="a-passbox"><label for="a-pass">Mot de passe</label><input id="a-pass" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="100"></div>
+  <p id="a-err" class="err" role="alert"></p><button class="main" id="a-ok">Entrer dans mon château</button><button type="button" class="link" id="a-swap">Première fois ? Créer mon compte</button></form></div>
+</section>
+
+<div id="toasts" aria-live="polite"></div>
+<div id="boot"><div><p id="b-txt">Les maçons construisent les remparts…</p><div class="bar"><i id="b-bar"></i></div></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

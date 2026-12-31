@@ -1,0 +1,5 @@
+// Fabrique public/js/emblemes.js à partir des icônes game-icons (CC BY 3.0). node scripts/emblemes.mjs chemin/icons.json
+import { readFileSync, writeFileSync } from 'node:fs';
+const j = JSON.parse(readFileSync(process.argv[2])), K = { lys: 'fleur-de-lys', lion: 'lion', aigle: 'eagle-emblem', soleil: 'heraldic-sun', couronne: 'imperial-crown', chateau: 'castle', epees: 'crossed-swords', loup: 'wolf-head', dragon: 'spiked-dragon-head', ours: 'bear-head', crane: 'skull-crossed-bones', cheval: 'horse-head', canon: 'cannon', coeur: 'hearts', etoile: 'round-star', bras: 'biceps', chene: 'oak' };
+const o = {}; for (const k in K) { const b = (j.icons[K[k]] || j.icons[j.aliases?.[K[k]]?.parent])?.body; if (!b) { console.log('manque', K[k]); continue; } o[k] = [...b.matchAll(/ d="([^"]+)"/g)].map(m => m[1]).join(''); }
+writeFileSync(new URL('../public/js/emblemes.js', import.meta.url), '// Emblèmes : game-icons.net, licence CC BY 3.0 (Lorc, Delapouite et contributeurs). Fichier fabriqué par scripts/emblemes.mjs\nexport default ' + JSON.stringify(o) + ';\n');

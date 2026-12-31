@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from '../server/index.js';
+
+const boot = async o => { const s = await createServer(o); await new Promise(r => s.server.listen(0, r)); s.url = `http://localhost:${s.server.address().port}`; return s; };
+const client = s => { let cookie = ''; const f = async (name, body, h = {}) => { const r = await fetch(s.url + '/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie, ...h }, body: JSON.stringify(body || {}) }); const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; return { code: r.status, set: c, ...await r.json() }; }; f.cookie = () => cookie; return f; };
+
+test('comptes, triche et fichiers', async () => {
+  const s = await boot({ file: ':memory:' }); try {
+    const a = client(s), b = client(s); assert.equal((await a('moi')).code, 401);
+    const r = await a('inscription', { name: 'Zoé', pass: 'secret12' }); assert.equal(r.code, 200); assert.match(r.set, /HttpOnly; SameSite=Lax/); assert.equal(r.me.name, 'Zoé'); assert.ok(!JSON.stringify(r).includes('hash'));
+    assert.match((await b('inscription', { name: 'zoe', pass: 'secret12' })).error, /déjà pris/); assert.equal((await b('inscription', { name: '<b>', pass: 'secret12' })).code, 400); assert.equal((await b('inscription', { name: 'Max', pass: '123' })).code, 400);
+    assert.equal((await b('connexion', { name: 'Zoé', pass: 'mauvais1' })).code, 400); assert.equal((await b('connexion', { name: '__proto__', pass: 'mauvais1' })).code, 400); assert.equal((await b('connexion', { name: 'ZOE', pass: 'secret12' })).code, 200);
+    await a('seance'); const t = await a('pompes', { reps: Array(40).fill({ d: 600, min: 80, max: 170 }) }); assert.ok(t.ok <= 3, 'crédité ' + t.ok);
+    assert.equal((await a('constructor')).code, 404); assert.equal((await a('moi', {}, { 'Content-Type': 'text/plain' })).code, 415);
+    const map = (await a('carte')).map; assert.ok(map.length > 6); assert.ok(map.every(p => !p.army && !p.defense), 'la carte ne révèle pas la défense');
+    for (const p of ['/..%2fpackage.json', '/vendor/three/..%2f..%2f..%2fpackage.json', '/%00', '/server/index.js', '/data/jeu.db']) assert.equal((await fetch(s.url + p)).status, 404, p);
+    for (const [p, ty] of [['/', 'text/html'], ['/shared/sim.js', 'text/javascript'], ['/vendor/three/three.module.js', 'text/javascript'], ['/vendor/mediapipe/wasm/vision_wasm_internal.wasm', 'application/wasm'], ['/vendor/fell/im-fell-english-sc-latin-400-normal.woff2', 'font/woff2'], ['/vendor/alegreya/alegreya-sans-latin-800-normal.woff2', 'font/woff2']]) { const q = await fetch(s.url + p, { method: 'HEAD' }); assert.equal(q.status, 200, p); assert.ok(q.headers.get('content-type').startsWith(ty), p); }
+    let last; for (let i = 0; i < 9; i++) last = await b('connexion', { name: 'Zoé', pass: 'mauvais1' }); assert.match(last.error, /Trop d’essais/);
+  } finally { await s.stop(); }
+});
+test('un ami attaque : l’autre est prévenu en direct', async () => {
+  const s = await boot({ file: ':memory:' }); try {
+    const a = client(s), b = client(s), A = (await a('inscription', { name: 'Ana', pass: 'secret12' })).me, B = (await b('inscription', { name: 'Ben', pass: 'secret12' })).me; s.game.p[B.id].shieldUntil = 0;
+    assert.ok((await b('direct', { id: 'rien' })).error, 'rejoindre une bataille n’ouvre pas le flux');
+    const es = await fetch(s.url + '/api/direct', { headers: { cookie: b.cookie() } }), rd = es.body.getReader(); await a('defense', { defense: {} });
+    const { battle } = await a('attaquer', { id: B.id, groups: [{ side: 'sud', n: { soldat: 4 } }] }); assert.equal((await b('ordres', { id: battle.id, list: [], done: true })).code, 400, 'seul l’attaquant commande'); assert.equal((await b('revoir', { id: battle.id })).code, 400);
+    let txt = ''; while (!/Ana attaque/.test(txt)) txt += new TextDecoder().decode((await rd.read()).value); rd.cancel();
+    const r = await a('ordres', { id: battle.id, list: [{ t: 0, k: 'replier', u: [10, 11, 12, 13] }], done: true }); assert.equal(r.res.why, 'repli'); assert.equal((await b('revoir', { id: battle.id })).battle.res.why, 'repli'); assert.equal(r.me.id, A.id);
+  } finally { await s.stop(); }
+});
+test('armes, drapeau et amis passent par le serveur', async () => {
+  const s = await boot({ file: ':memory:' }); try {
+    const a = client(s), b = client(s), A = (await a('inscription', { name: 'Ana', pass: 'secret12' })).me, B = (await b('inscription', { name: 'Ben', pass: 'secret12' })).me, f = { p: 'semis', a: 'azur', b: 'or', c: 'rien', t: 'or' }; s.game.p[A.id].pts = 30;
+    let r = await a('armer', { type: 'mousquetaire', arme: 'fusil' }); assert.equal(r.code, 200); assert.equal(r.me.pts, 5); assert.equal(r.me.arms.mousquetaire, 'fusil'); assert.equal((await a('armer', { type: 'soldat', arme: 'epee' })).code, 400); assert.equal((await a('armer', { type: {}, arme: [] })).code, 400);
+    r = await a('drapeau', { flag: f, color: '#1f479b' }); assert.deepEqual(r.me.flag, f); assert.equal((await a('drapeau', { flag: '<img>', color: '#1f479b' })).code, 400); assert.equal((await a('ami', { id: B.id, on: true })).code, 200); const m = (await a('carte')).map; assert.equal(m.find(p => p.id === B.id).friend, true); assert.ok(m.every(p => p.flag && !p.friends && !p.owned));
+    for (const [p, ty] of [['/art/troupes.bin', 'application/octet-stream'], ['/art/taille_c.webp', 'image/webp'], ['/art/arbres.json', 'application/json']]) { const q = await fetch(s.url + p, { method: 'HEAD' }); assert.equal(q.status, 200, p); assert.ok(q.headers.get('content-type').startsWith(ty), p + q.headers.get('content-type')); }
+  } finally { await s.stop(); }
+});
+test('tout est gardé après un redémarrage', async () => {
+  const url = process.env.TEST_DATABASE_URL, dir = mkdtempSync(join(tmpdir(), 'remparts-')), o = url ? { url } : { file: join(dir, 'x.db') }, n = 'Léo' + Date.now().toString(36).slice(-5); try {
+    let s = await boot(o); const a = client(s); await a('inscription', { name: n, pass: 'secret12' }); const id = (await a('moi')).me.id; s.game.p[id].pts = 77; s.game.p[id].four = 2; s.game.recruit(id, 'cavalier', 2); await s.stop();
+    s = await boot(o); const b = client(s), r = await b('connexion', { name: n, pass: 'secret12' }); assert.equal(r.me.pts, 47); assert.equal(r.me.army.cavalier, 2); assert.equal((await b('moi', {}, { cookie: a.cookie() })).me.id, id, 'la session tient aussi'); await s.stop();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

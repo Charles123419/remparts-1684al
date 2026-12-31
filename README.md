@@ -1,0 +1,109 @@
+# Remparts 1684
+
+Un jeu de stratégie en 3D : tu fais des pompes, la caméra les compte, et elles paient ton armée et ton château.
+Tous les joueurs sont sur la même carte et peuvent s'attaquer.
+
+## Essayer sur ton ordinateur
+
+Il faut [Node.js](https://nodejs.org) 22.13 ou plus récent.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Ouvre ensuite http://localhost:3000. Les comptes sont gardés dans `data/jeu.db`.
+La caméra marche sur `localhost`, mais sur un téléphone il faut une adresse en `https` : mets le jeu en ligne.
+
+## Mettre en ligne pour jouer avec tes amis
+
+Il faut trois comptes : GitHub (le code), Neon (les sauvegardes) et Render (le site).
+Si tu es mineur, fais-le avec un parent.
+
+1. Mets ce dossier dans un dépôt GitHub.
+2. Sur [neon.tech](https://neon.tech), crée un projet et copie son adresse de connexion (`postgresql://…`). Elle est secrète.
+3. Sur [render.com](https://render.com), choisis **New > Blueprint**, puis ton dépôt. Colle l'adresse Neon dans `DATABASE_URL`.
+4. Render donne une adresse en `https` : envoie-la à tes amis.
+
+Sur les offres gratuites, le site s'endort quand personne ne joue : la première visite peut être lente.
+Sans `DATABASE_URL`, les comptes disparaissent à chaque redémarrage du site.
+
+## Règles
+
+| | |
+|---|---|
+| 1 pompe | 1 point à dépenser |
+| 5 pompes | ton fort est protégé 20 minutes |
+| Soldat 5, mousquetaire 8, sapeur 10, tambour 10, grenadier 12, tireur d'élite 14 | infanterie |
+| Cavalier 15, dragon 18, garde du Roi 20, canon 25, mortier 35 | cavalerie, élite, artillerie |
+| Armes : de 15 à 50 | achetées une fois pour tous les soldats d'un type |
+| Château : 30, 50, 80, 120 ou 160 places | selon le niveau |
+| Château : 25, 50, 90, 150 | niveaux 2 à 5 : un terrain plus grand, et 60 % du prix rendus en matériaux |
+| Victoire | tu pilles 25 % des pompes non dépensées du vaincu (40 au maximum) |
+| Défaite | ton château reste debout et il est protégé 20 minutes |
+
+### Construire son château
+
+Dans **Château > Construire**, tu dessines tout toi-même, au doigt ou à la souris.
+
+| | |
+|---|---|
+| Mur en bois | 1 pompe pour 6 mètres, vite cassé |
+| Mur en pierre | 1 pompe pour 3 mètres, deux fois plus solide |
+| Tourelle de garde, tour en pierre | 5 et 10 pompes ; elles tirent sur les ennemis |
+| Porte en bois, grande porte | 3 et 10 pompes, 3 portes au maximum |
+| Fossé | 10, 25 ou 45 pompes ; plus il est profond, plus les attaquants sont lents. Rempli d'eau, il arrête chevaux et canons (sauf sur les ponts) |
+| Décors | de 1 à 12 pompes : maison d'oiseaux, moulin, chien, poules, forge… Touche-les, ils réagissent tous |
+| Démolir | rend des matériaux, qui servent à reconstruire (jamais des pompes) |
+| Boulangerie | nourrit 10 soldats au début ; l'agrandir coûte des pompes (8 agrandissements, jusqu'à 250 soldats) |
+
+### Les châteaux de l'ordinateur
+
+La carte est peuplée de seigneurs joués par l'ordinateur : faciles, moyens ou redoutables.
+Quand ton bouclier est baissé, l'un d'eux marche parfois sur ton château. Tu es prévenu 3 minutes avant, et il peut gagner.
+Pour jouer sans eux, mets la variable `BOTS=0` sur le serveur. Leurs réglages sont dans `shared/seigneurs.js`.
+
+### Les clans
+
+| | |
+|---|---|
+| Fonder un clan | 10 pompes, puis ton nom, ton sigle et ta bannière |
+| Trésor | chacun donne ses pompes ; elles paient la forteresse et les savoirs |
+| Forteresse | 60, 180 puis 400 pompes ; 6 membres sans forteresse, puis 10, 15 et 20 |
+| Savoirs | forge, armure, médecins et greniers, 3 niveaux chacun (30, 80 et 160 pompes) |
+| Renforts | tes soldats défendent un ami ou la forteresse, avec tes couleurs, et tu peux les rappeler |
+| Assaut commun | jusqu'à 6 joueurs et 240 soldats, tous en même temps ; un sergent mène les soldats des absents |
+| Fort conquis | votre drapeau y flotte 24 heures, et chaque fort ajoute 10 % aux dons |
+| Guerre de clans | 24 heures ; le vainqueur gagne 40 pompes pour son trésor |
+
+Dans un assaut commun, la bataille se joue en direct pour tout le monde : pas de pause ni d'accéléré.
+Dans la démo solo, les compagnons et le clan rival sont joués par l'ordinateur (`shared/bots.js`). En ligne, les membres des clans sont tous de vrais joueurs.
+
+Tous les chiffres sont dans `shared/rules.js`.
+
+## Où est quoi
+
+- `shared/` : règles, moteur de bataille, moteur du monde (utilisés par le serveur et par le navigateur)
+- `shared/plan.js` : les châteaux dessinés (prix, vérification, déplacements) ; `public/js/build.js` : l'écran « Construire » ; `public/js/vie.js` : les décors et ce qu'ils font
+- `server/` : comptes, sauvegarde, triche, messages en direct
+- `public/js/` : 3D, bataille, caméra (`pushup.js` décide ce qui est une vraie pompe)
+- `public/art/` : soldats, chevaux, pierres, sols et ciel ; `atelier/` contient les programmes (Python et Blender) qui les ont fabriqués
+- `test/` : `npm test`
+- `scripts/build-demo.mjs` : version solo sans serveur
+
+## Triche
+
+L'IA tourne dans l'appareil du joueur, pour que la vidéo n'en sorte jamais. Le serveur refuse les pompes trop
+rapides ou incomplètes et rejoue chaque bataille, mais quelqu'un de très doué en informatique pourrait encore
+envoyer de fausses pompes. Entre amis, ça suffit.
+
+## Crédits
+
+- Corps des soldats : MakeHuman (CC0). Mouvements : base de capture de l'université Carnegie Mellon, mocap.cs.cmu.edu, financée par la NSF (EIA-0196217).
+- Chevaux, arbres, herbes et une partie des sols : [0 A.D.](https://play0ad.com), Wildfire Games, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Fichiers modifiés : `public/art/cheval_*`, `arbres.*`, `herbe_*`, `terre_*`, `pave_*`, `roche_c.webp` et les chevaux de `troupes.bin` restent sous cette licence.
+- Pierre, bois, roche et ciel : Poly Haven et ambientCG (CC0).
+- Emblèmes des drapeaux : [game-icons.net](https://game-icons.net), Lorc, Delapouite et d'autres auteurs, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- three.js (MIT), MediaPipe (Apache 2.0), polices IM Fell et Alegreya Sans (OFL).
