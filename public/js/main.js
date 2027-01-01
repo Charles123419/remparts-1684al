@@ -1,4 +1,5 @@
 import { THREE, MOBILE, loadDecor, setRenderer, environment } from './gfx.js';
+import { TON } from './image.js';
 import { HomeScene, MapScene } from './world.js';
 import { BattleScene, GCOL } from './battle.js';
 import { Troops, team, loadTroops } from './soldiers3d.js';
@@ -21,7 +22,7 @@ const clock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Mat
 
 // ---------- Moteur graphique ----------
 let R; try { R = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' }); } catch { $('boot').textContent = 'Ce navigateur ne sait pas afficher la 3D. Essaie avec Chrome, Safari ou Firefox à jour.'; throw new Error('WebGL indisponible'); }
-R.shadowMap.enabled = true; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .95; setRenderer(R);
+R.shadowMap.enabled = true; R.toneMapping = TON; R.toneMappingExposure = .95; setRenderer(R);
 let ratio = Math.min(devicePixelRatio, MOBILE ? 1.6 : 2);
 let stage = null, me = null, map = [], clans = [], view = 'chateau', target = null, skew = 0;
 const fit = () => { R.setPixelRatio(ratio); R.setSize(innerWidth, innerHeight, false); stage?.resize(); framing(); };
@@ -35,7 +36,7 @@ function frame(t) {
   requestAnimationFrame(frame); const raw = (t - last) / 1000, dt = Math.min(.1, raw); last = t; if (!stage || document.hidden || !$('work').hidden) return;
   stage.update(dt, t / 1000); stage?.render(); queue.shift()?.();
   // Si l'appareil peine, on baisse un peu la finesse de l'image.
-  if (raw < .5) { slow = slow * .97 + (raw > .034 ? 1 : 0) * .03; if (slow > .7 && ratio > .8) { ratio = Math.max(.8, ratio * .8); slow = 0; fit(); } }
+  if (raw < .5) { slow = slow * .97 + (raw > .034 ? 1 : 0) * .03; if (slow > .7) { if (stage.image.baisse()) slow = 0; else if (ratio > .8) { ratio = Math.max(.8, ratio * .8); slow = 0; fit(); } } }
 }
 
 // ---------- Messages ----------

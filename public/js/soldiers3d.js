@@ -36,7 +36,7 @@ function skeleton(j, Q, P, weapon) {
 
 // ---------- Matières ----------
 const VERT = `
-attribute vec4 aB,aW,aF,aT;attribute vec2 aG;varying vec4 vT;uniform highp sampler2D uOs;
+attribute vec4 aB,aW,aF,aT;attribute vec2 aG;varying vec4 vT;varying vec4 vPo;uniform highp sampler2D uOs;
 mat4 osAt(float f,float b){int y=int(f+.5),x=int(b+.5)*3;vec4 r=texelFetch(uOs,ivec2(x,y),0),s=texelFetch(uOs,ivec2(x+1,y),0),t=texelFetch(uOs,ivec2(x+2,y),0);return mat4(r.x,s.x,t.x,0.,r.y,s.y,t.y,0.,r.z,s.z,t.z,0.,r.w,s.w,t.w,1.);}
 mat4 pose(float b){mat4 m=osAt(aF.x,b);if(aF.z>.01)m=m*(1.-aF.z)+osAt(aF.y,b)*aF.z;if(aG.y>.01)m=m*(1.-aG.y)+osAt(aG.x,b)*aG.y;return m;}
 mat4 skinM(){
@@ -52,23 +52,39 @@ mat4 m=pose(aB.x)*aW.x+pose(aB.y)*aW.y;if(aW.z>.01)m+=pose(aB.z)*aW.z;if(aW.w>.0
 }
 `;
 const UVFIX = '#include <uv_vertex>\n#if defined(ROBE)&&defined(USE_MAP)\nif(uv.x<.5&&uv.y>.5){vec2 q=aT.w<.5?vec2(0.):aT.w<1.5?vec2(.5,0.):vec2(0.,-.5);vMapUv+=q;\n#ifdef USE_NORMALMAP\nvNormalMapUv+=q;\n#endif\n#ifdef USE_ROUGHNESSMAP\nvRoughnessMapUv+=q;\n#endif\n#ifdef USE_AOMAP\nvAoMapUv+=q;\n#endif\n}\n#endif';
-const skinned = (m, os, robe, col) => {
+/** Le drap de laine : plis des basques et des manches, trame, couleur passée par le soleil ; boue et poussière par le bas.
+ *  vPo = place sur le mannequin (w = 1 pour une arme tenue), vT.w = numéro tiré au sort de chaque homme. */
+const DRAP = `
+float hp(vec3 p){p=fract(p*vec3(.1031,.11369,.13787));p+=dot(p,p.yzx+19.19);return fract((p.x+p.y)*p.z);}
+float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hp(i),hp(i+vec3(1,0,0)),f.x),mix(hp(i+vec3(0,1,0)),hp(i+vec3(1,1,0)),f.x),f.y),mix(mix(hp(i+vec3(0,0,1)),hp(i+vec3(1,0,1)),f.x),mix(hp(i+vec3(0,1,1)),hp(i+vec3(1,1,1)),f.x),f.y),f.z);}
+`, HOMME = `
+      float corps=1.-vPo.w,gs=vT.w*37.,dv=length(vViewPosition);vec3 po=vPo.xyz;float an=atan(po.x,po.z),jupe=smoothstep(1.06,.62,po.y),bras=smoothstep(.20,.27,abs(po.x))*step(.85,po.y);
+      float pli=(sin(an*9.+sin(an*4.+gs)*1.6+n3(vec3(an*2.,po.y*3.,gs))*2.5)*.5+.5)*jupe*.020*(1.-bras)+n3(vec3(an*2.5+gs,po.y*11.-abs(po.x)*9.,gs))*.012*(1.-jupe)*(1.-bras)+(sin(abs(po.x)*52.+n3(vec3(po.yz*9.,gs))*5.)*.5+.5)*.008*bras;
+      float pliF=teint*corps*smoothstep(26.,7.,dv);float ombre=pli/(.020*jupe*(1.-bras)+.012*(1.-jupe)*(1.-bras)+.008*bras+1e-4);diffuseColor.rgb*=mix(1.,.62+.50*ombre,teint*corps);
+      float us=n3(po*vec3(7.,5.,7.)+gs),tr=n3(po*vec3(420.,420.,420.));vec3 passe=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33)))*vec3(1.35,1.2,1.),.16+.20*fract(gs*1.7));diffuseColor.rgb=mix(diffuseColor.rgb,passe*(.80+us*.42)*(1.+(tr-.5)*.5*smoothstep(9.,2.5,dv)),teint);
+      diffuseColor.rgb*=mix(1.,.80+.34*fract(gs*3.1),corps*(1.-teint)*.7);
+      float boue=corps*clamp(smoothstep(.95,.02,po.y+(n3(po*vec3(9.,7.,9.)+gs)-.5)*.75)*(.35+.65*fract(gs*2.3)),0.,1.)*.72;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.115,.085,.055)*(.7+us*.6),boue);`, TETE = `
+      float gs=vT.w*37.,pe=smoothstep(.10,.22,diffuseColor.r-diffuseColor.b);diffuseColor.rgb*=mix(vec3(mix(.62,1.15,fract(gs*1.3))),mix(vec3(.66,.58,.52),vec3(.98,.93,.88),fract(gs*2.9)),pe);float sal=n3(vPo.xyz*vec3(26.)+gs);diffuseColor.rgb*=.80+sal*.34;`;
+const skinned = (m, os, robe, col, genre) => {
   m.defines = { ...m.defines, OS: os ? os.n : 0, ...(robe ? { ROBE: 1 } : {}) };
   m.onBeforeCompile = s => {
     s.uniforms.uOs = { value: os ? os.tex : null }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <uv_vertex>', UVFIX);
-    s.vertexShader = s.vertexShader.includes('#include <beginnormal_vertex>') && col ? s.vertexShader.replace('#include <beginnormal_vertex>', 'mat4 skM=skinM();vT=aT;vec3 objectNormal=mat3(skM)*normal;').replace('#include <begin_vertex>', 'vec3 transformed=(skM*vec4(position,1.)).xyz;') : s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed=(skinM()*vec4(position,1.)).xyz;');
+    s.vertexShader = s.vertexShader.includes('#include <beginnormal_vertex>') && col ? s.vertexShader.replace('#include <beginnormal_vertex>', 'mat4 skM=skinM();vT=aT;vPo=vec4(position,step(18.5,aB.x));vec3 objectNormal=mat3(skM)*normal;').replace('#include <begin_vertex>', 'vec3 transformed=(skM*vec4(position,1.)).xyz;') : s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed=(skinM()*vec4(position,1.)).xyz;');
     // Dans l'alpha des images : moins de 0,5 = découpe (cheveux) ; au-dessus = part du tissu à teindre.
-    if (col) s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vT;').replace('#include <map_fragment>', '#include <map_fragment>\nif(diffuseColor.a<.25)discard;float teint=clamp(diffuseColor.a*2.-1.,0.,1.);diffuseColor.rgb*=mix(vec3(1.),vT.rgb,teint);diffuseColor.a=1.;');
+    if (col) { s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vT;varying vec4 vPo;' + DRAP).replace('#include <map_fragment>', `#include <map_fragment>
+      if(diffuseColor.a<.25)discard;float teint=clamp(diffuseColor.a*2.-1.,0.,1.);diffuseColor.rgb*=mix(vec3(1.),vT.rgb,teint);diffuseColor.a=1.;
+      ${genre === 'homme' ? HOMME : genre === 'tete' ? TETE : ''}`);
+      if (genre === 'homme') s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.97,max(teint,boue));').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-boue;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(pliF>.01){vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float de=dot(sx,r1);vec3 gr=sign(de)*(dFdx(pli)*r1+dFdy(pli)*r2);normal=normalize(abs(de)*normal-gr*pliF);}').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nfloat duvet=pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),3.)*teint;reflectedLight.indirectDiffuse+=diffuseColor.rgb*duvet*.9;'); }
   };
-  m.customProgramCacheKey = () => `troupe${col ? 1 : 0}${m.defines.OS}${robe ? 1 : 0}`; return m;
+  m.customProgramCacheKey = () => `troupe${col ? 1 : 0}${m.defines.OS}${robe ? 1 : 0}${genre || ''}`; return m;
 };
 const MATS = {};
 function material(atlas, lod, skel) {
   return MATS[atlas + lod + skel] ??= (() => {
     const t = A.atlas[atlas], os = skel && { tex: A[skel].tex, n: [4, 2, 1][lod] }, robe = atlas === 'cheval', o = { map: t.map, roughness: 1, metalness: 0, side: atlas === 'engins' ? THREE.FrontSide : THREE.DoubleSide };
-    if (t.orm) Object.assign(o, { roughnessMap: t.orm, metalnessMap: t.orm, metalness: 1 }, lod < 2 && { aoMap: t.orm }); else o.roughness = .72;
+    if (t.orm) Object.assign(o, { roughnessMap: t.orm, metalnessMap: t.orm, metalness: 1 }, lod < 2 && { aoMap: t.orm }); else o.roughness = .78;
     if (t.normalMap && lod === 0) o.normalMap = t.normalMap; o.shadowSide = THREE.DoubleSide;
-    const m = skinned(new THREE.MeshStandardMaterial(o), os, robe, true), d = skinned(new THREE.MeshDepthMaterial({ map: atlas === 'tetes' || robe ? t.map : null, alphaTest: atlas === 'tetes' || robe ? .25 : 0 }), os, robe, false); return { m, d };
+    const m = skinned(new THREE.MeshStandardMaterial(o), os, robe, true, { hommes: 'homme', tetes: 'tete' }[atlas]), d = skinned(new THREE.MeshDepthMaterial({ map: atlas === 'tetes' || robe ? t.map : null, alphaTest: atlas === 'tetes' || robe ? .25 : 0 }), os, robe, false); return { m, d };
   })();
 }
 
@@ -77,6 +93,9 @@ const TENUES = {
   soldat: 'habit mains jambes cravate casque cuirasse fourreau', mousquetaire: 'habit mains jambes cravate chapeau bandouliere baudrier fourreau boutons', grenadier: 'habit mains jambes cravate bonnet giberne baudrier sac boutons', tireur: 'habit mains bottes cravate tricorne giberne sac boutons',
   sapeur: 'habit mains jambes cravate tricorne tablier baudrier', tambour: 'habit mains jambes cravate chapeau caisse boutons', etendard: 'habit mains jambes cravate chapeau baudrier fourreau boutons', garde: 'habit mains bottes cravate chapeau cuirasse baudrier fourreau', cavalier: 'habit mains bottes cravate casque cuirasse fourreau', dragon: 'habit mains bottes cravate bonnet_dragon giberne baudrier boutons',
   servant: 'habit mains jambes cravate chapeau giberne boutons' };
+/** Tous les hommes d'une compagnie n'ont pas exactement la même tenue. */
+const AUTRES = { soldat: ['habit mains jambes cravate chapeau cuirasse baudrier fourreau', 'habit mains bottes cravate tricorne fourreau baudrier boutons'], mousquetaire: ['habit mains jambes cravate tricorne bandouliere baudrier fourreau boutons sac', 'habit mains bottes cravate chapeau bandouliere giberne boutons'], grenadier: ['habit mains bottes cravate bonnet giberne baudrier boutons'], tireur: ['habit mains jambes cravate chapeau giberne boutons'], servant: ['habit mains jambes cravate tricorne giberne boutons'], garde: ['habit mains bottes cravate casque cuirasse baudrier fourreau'], cavalier: ['habit mains bottes cravate chapeau cuirasse fourreau'] };
+for (const k in AUTRES) AUTRES[k].forEach((v, i) => { TENUES[k + '+' + i] = v; });
 const ESSENTIEL = new Set('habit jambes bottes casque chapeau tricorne bonnet bonnet_dragon cuirasse tablier caisse mains'.split(' '));
 // arme → [jeu de gestes, pièces en main droite, pièces en main gauche]
 const PRISE = { pique: 'H', hallebarde: 'H', pertuisane: 'H', epee: ['E', 'epee', 'rondache'], mousquet: 'F', fusil: 'F', baionnette: 'F', carabine: 'F', rempart: 'F', hache: 'D', masse: 'D', espadon: 'D', petard: 'G', grenade: 'G', bombe_main: 'G', tambour: ['T', 'baguette', 'baguette'], etendard: ['H', 'hampe'], sabre: 'CS', lance: 'CL', pistolet: 'CP', mousqueton: 'CM', refouloir: 'H', boutefeu: 'H', pousse: ['D', 'rien'] };
@@ -131,9 +150,10 @@ export class Troops {
 
   /** Un homme (à pied ou en selle). `mat` = position ; `set` = jeu de gestes de son arme. */
   man(id, mat, lod, tenue, arm, team, p) {
-    const [, d, g] = prise(arm), r = hash(id * 7 + 3), v = .82 + r * .3, tint = this._t ??= [0, 0, 0]; for (let i = 0; i < 3; i++) tint[i] = team.tint[i] * v;
-    this.add(this.lots.get(`${tenue}.${arm}|${lod}`) || this.lot(`${tenue}.${arm}`, lod, 'hommes', 'h', [...TENUES[tenue].split(' ').filter(n => lod < 2 || ESSENTIEL.has(n)).map(n => [n]), ['a_' + d], ...(g ? [['a_' + g, 20]] : [])]), mat, p, tint, 0);
-    const h = Math.floor(hash(id * 13 + 5) * 4); this.add(this.lot('tete' + h, lod, 'tetes', 'h', [['tete' + h]]), mat, p, tint, 0);
+    const A2 = AUTRES[tenue], q = A2 && lod < 2 ? Math.floor(hash(id * 23 + 11) * (A2.length + 1.6)) : 9; if (q < A2?.length) tenue += '+' + q;
+    const [, d, g] = prise(arm), w = hash(id * 41 + 9), r = hash(id * 7 + 3), v = .82 + r * .3, tint = this._t ??= [0, 0, 0]; for (let i = 0; i < 3; i++) tint[i] = team.tint[i] * v;
+    this.add(this.lots.get(`${tenue}.${arm}|${lod}`) || this.lot(`${tenue}.${arm}`, lod, 'hommes', 'h', [...TENUES[tenue].split(' ').filter(n => lod < 2 || ESSENTIEL.has(n)).map(n => [n]), ['a_' + d], ...(g ? [['a_' + g, 20]] : [])]), mat, p, tint, w);
+    const h = Math.floor(hash(id * 13 + 5) * 4); this.add(this.lot('tete' + h, lod, 'tetes', 'h', [['tete' + h]]), mat, p, tint, w);
     if (arm === 'etendard' && team.flag) this.banner(team, _b.multiplyMatrices(mat, this.bone(A.h, p, 19, _r)));
   }
   banner(team, m) { // le drapeau suit la hampe

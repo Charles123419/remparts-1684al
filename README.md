@@ -146,6 +146,7 @@ Tous les chiffres sont dans `shared/rules.js`.
 - `public/js/musique.js` et `audio.js` : la musique et tous les sons, fabriqués par le navigateur
 - `public/art/` : soldats, chevaux, pierres, sols et ciel ; `atelier/` contient les programmes (Python et Blender) qui les ont fabriqués
 - `test/` : `npm test`
+- `public/js/image.js` : lumière et couleurs de l’image (ombres douces, nuages), qualité réglée toute seule ; `public/js/campagne.js` : chemins, villages, champs et ponts de la carte
 - `scripts/build-demo.mjs` : version solo sans serveur
 - `scripts/build-html.mjs` : la version solo en un seul fichier HTML, qui marche sans Internet (`dist-html/`)
 
