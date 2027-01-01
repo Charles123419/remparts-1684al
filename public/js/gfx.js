@@ -27,7 +27,7 @@ export function loadDecor(on = () => {}) {
   })().catch(e => { loading = null; throw e; });
 }
 export const art = k => ART[k];
-const SCALE = { pierre: 4, moellon: 4, ardoise: 4, tuile: 4, bois: 1.7, crepi: 3, terre: 6, pave: 4 }, FILE = { pierre: 'taille' };
+const SCALE = { pierre: 4, moellon: 4, ardoise: 4, tuile: 4, bois: 1.7, crepi: 3, terre: 6, pave: 4, gravat: 4 }, FILE = { pierre: 'taille', gravat: 'taille' };
 /** Le temps qui passe : traînées de pluie, mousse au pied et sur les rebords, lichen, pierres plus chaudes ou plus froides.
  *  force = [contraste des taches, hauteur de la salissure, quantité de mousse, quantité de traînées] */
 const patine = (m, force) => { m.onBeforeCompile = s => {
@@ -52,7 +52,7 @@ export function mat(k) {
     if (k === 'uni') return new THREE.MeshStandardMaterial(o); if (k === 'plat') return new THREE.MeshStandardMaterial({ ...o, side: THREE.DoubleSide });
     if (k === 'lueur') return new THREE.MeshBasicMaterial({ vertexColors: true });
     const f = FILE[k] || k, t = { map: ART[f + '_c'], normalMap: ART[f + '_n'] }; if (ART[f + '_o'] && !MOBILE) Object.assign(t, { roughnessMap: ART[f + '_o'], aoMap: ART[f + '_o'], roughness: 1 });
-    const m = new THREE.MeshStandardMaterial({ ...o, ...t }); if (k === 'pierre' || k === 'moellon') { m.normalScale.setScalar(.72); m.aoMapIntensity = .55; return patine(m, k === 'pierre' ? ['2.35', '2.2', '1.', '.38', '.34', 1] : ['3.4', '1.9', '1.', '.34', '.30', 1]); } if (k === 'crepi') return patine(m, ['2.1', '1.1', '.35', '.22']); if (k === 'tuile' || k === 'ardoise') return patine(m, [k === 'tuile' ? '3.2' : '3.6', '.1', '.55', '.26', '.05']); if (k === 'bois') { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat lb=dot(diffuseColor.rgb,vec3(.35,.45,.2));diffuseColor.rgb=mix(diffuseColor.rgb,lb*vec3(1.10,1.,.86),.60)*1.75;'); }; m.customProgramCacheKey = () => 'boisgris'; } return m;
+    const m = new THREE.MeshStandardMaterial({ ...o, ...t }); if (k === 'pierre' || k === 'moellon' || k === 'gravat') { m.normalScale.setScalar(.72); m.aoMapIntensity = .55; return patine(m, k === 'gravat' ? ['1.9', '-.1', '.12', '.1', '.1', 1] : k === 'pierre' ? ['2.35', '2.2', '1.', '.38', '.34', 1] : ['3.4', '1.9', '1.', '.34', '.30', 1]); } if (k === 'crepi') return patine(m, ['2.1', '1.1', '.35', '.22']); if (k === 'tuile' || k === 'ardoise') return patine(m, [k === 'tuile' ? '3.2' : '3.6', '.1', '.55', '.26', '.05']); if (k === 'bois') { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat lb=dot(diffuseColor.rgb,vec3(.35,.45,.2));diffuseColor.rgb=mix(diffuseColor.rgb,lb*vec3(1.10,1.,.86),.60)*1.75;'); }; m.customProgramCacheKey = () => 'boisgris'; } return m;
   })();
 }
 

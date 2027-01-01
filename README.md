@@ -66,6 +66,15 @@ Un château fermé ne s'ouvre pas à la main. Il faut :
 Sans rien de tout cela, le soldat le plus gradé du front prévient son joueur à l'écran et l'armée recule à l'abri. L'écran de préparation avertit aussi avant le départ.
 Les échelles se gardent d'une bataille à l'autre, sauf si toute l'armée tombe. Les batailles commencées avant cette règle (`setup.v < 5`) se terminent avec l'ancienne.
 
+### La physique compte
+
+- **Échelles** : on monte barreau par barreau. Les piquiers du rempart courent repousser une échelle peu chargée : elle bascule avec ceux qui grimpent. Avec plus de quatre hommes dessus, elle tient. Une échelle tombée se relève.
+- **Chutes** : plus on tombe de haut, plus on a mal. Un homme à terre ne se bat plus tant qu'il n'est pas relevé.
+- **Combat** : coups variés, parades, recul. Une charge de cavalerie ou une explosion renverse les hommes.
+- **Pierres et boulets** : un boulet rebondit deux fois ; un mur ou une tour qui s'écroule blesse ceux qui sont dessous.
+
+Ces règles sont dans `shared/sim.js` (`setup.v` 7) ; les batailles plus anciennes se rejouent avec les leurs. Les corps, les armes et les pierres qui tombent à l'écran sont dans `public/js/physique.js` : c'est seulement de l'affichage, cela ne change jamais le résultat.
+
 ### Placer ses soldats
 
 On touche un soldat, on choisit combien partent avec lui (du même genre, les plus proches d'abord), puis on touche l'endroit où ils doivent aller.

@@ -249,6 +249,70 @@ def f_C(arme):
     return g
 for S, f, ks in (('H', f_H, ('attente', 'marche', 'course', 'garde', 'attaque')), ('F', f_F, ('attente', 'marche', 'course', 'garde', 'attaque', 'tir', 'recharge')), ('E', f_E, ('attente', 'marche', 'course', 'garde', 'attaque')), ('D', f_D, ('attente', 'marche', 'course', 'garde', 'attaque')), ('G', f_G, ('attente', 'marche', 'course', 'garde', 'attaque')), ('T', f_T, ('attente', 'marche', 'course', 'garde')), ('CS', f_C('S'), ('attente', 'marche', 'course', 'attaque')), ('CL', f_C('L'), ('attente', 'marche', 'course', 'attaque')), ('CP', f_C('P'), ('attente', 'marche', 'course', 'tir')), ('CM', f_C('M'), ('attente', 'marche', 'course', 'tir'))):
     for k in ks: clip(f'{S}_{k}', list(f(k)), k not in ('attaque', 'tir'), pas=PM if k == 'marche' else PC if k == 'course' else 0)
+# ---- variantes de combat : chaque homme choisit son coup ; et la parade ----
+def pas_(a, f0, b0, df, db): return dict(pieds=((.17, -.26), (-.13, f0 + df * max(a, 0))), ouv=(.7, -.05), bas=b0 + db * max(a, 0))
+def coup(n, kO, kD, kE, kA, pose, tenir, parade=None):
+    """kO = place de l'arme, kD = direction, kE = tranchant, kA = élan du corps (-1 recul, 1 fente)."""
+    for i in range(n): t = i / (n - 1); a = float(interp(kA, t)); p = pose(a); tenir(p, M(interp(kD, t), interp(kE, t)), C(*interp(kO, t)), a); yield p
+def H2(k): # estoc haut, estoc bas, parade
+    g0, d0 = (.19, .02, 1.05), (-.10, 1, .09); bas = (0, 0, -1); ten = lambda p, W, o, a: p.tient(W, o, -.12, .55 - .24 * max(a, 0))
+    if k == 'attaque2': return coup(18, [(0, g0), (.28, (.26, -.16, 1.46)), (.48, (.10, .44, 1.50)), (.60, (.10, .40, 1.46)), (1, g0)], [(0, d0), (.28, (-.10, 1, -.06)), (.48, (-.06, 1, -.22)), (.62, (-.06, 1, -.20)), (1, d0)], [(0, bas), (1, bas)], [(0, 0), (.28, -.5), (.48, 1), (.62, .9), (1, 0)], lambda a: debout(**pas_(a, .26, .06, .22, .08), av=.16 * a, yaw=-.35 + .25 * a, pench=.08 + .20 * a, tors=-.28 + .42 * a, tete=(.1 * a, 0, 0)), ten)
+    if k == 'attaque3': return coup(18, [(0, g0), (.28, (.30, -.20, .92)), (.48, (.08, .56, .92)), (.62, (.08, .52, .94)), (1, g0)], [(0, d0), (.28, (-.16, 1, .12)), (.48, (-.05, 1, .16)), (.62, (-.05, 1, .12)), (1, d0)], [(0, bas), (1, bas)], [(0, 0), (.28, -.4), (.48, 1), (.62, 1), (1, 0)], lambda a: debout(**pas_(a, .26, .09, .36, .17), av=.24 * a, yaw=-.35 + .1 * a, pench=.12 + .30 * a, tors=-.30 + .40 * a, tete=(-.12 * a, 0, 0)), ten)
+    return coup(14, [(0, g0), (.30, (.30, .22, 1.02)), (.55, (.33, .20, 1.06)), (1, g0)], [(0, d0), (.30, (-.42, .62, .74)), (.55, (-.18, .55, .84)), (1, d0)], [(0, bas), (.3, (0, .6, -.6)), (1, bas)], [(0, 0), (.3, -1), (.55, -.7), (1, 0)], lambda a: debout(((.17, -.26 + .08 * a), (-.13, .26)), (.7, -.05), .07 - .07 * a, .09 * a, 0, -.35, .10 + .14 * a, -.25 - .2 * a, (-.05 * a, 0, 0)), ten)
+def F2(k): # coup de crosse, parade
+    g0, d0, e0 = (.17, .16, 1.13), (-.35, .75, .55), (.2, .5, -.6); ten = lambda p, W, o, a: p.tient(W, o, 0, .43)
+    if k == 'attaque2': return coup(18, [(0, g0), (.28, (.34, -.02, 1.16)), (.48, (.06, .46, 1.34)), (.60, (.02, .44, 1.34)), (1, g0)], [(0, d0), (.28, (-.30, .62, .70)), (.42, (-.45, .25, .86)), (.50, (-.50, -.35, .78)), (.62, (-.52, -.38, .74)), (1, d0)], [(0, e0), (.3, (.2, .6, -.6)), (.5, (.1, .9, .3)), (.62, (.1, .9, .3)), (1, e0)], [(0, 0), (.28, -.8), (.48, 1), (.62, 1), (1, 0)], lambda a: debout(**pas_(a, .22, .05, .18, .07), av=.14 * a, yaw=-.45 + .35 * a, pench=.06 + .18 * a, tors=-.25 + .7 * a, tete=(0, 0, 0)), ten)
+    return coup(14, [(0, g0), (.30, (.24, .34, 1.30)), (.55, (.25, .30, 1.32)), (1, g0)], [(0, d0), (.30, (-1, .15, .34)), (.55, (-1, .10, .28)), (1, d0)], [(0, e0), (.3, (0, .5, -.9)), (1, e0)], [(0, 0), (.3, -1), (.55, -.7), (1, 0)], lambda a: debout(((.16, -.22 + .08 * a), (-.13, .22)), (.8, 0), .04 - .08 * a, .08 * a, 0, -.45 - .25 * a, .06 + .12 * a, -.2 - .2 * a, (-.05 * a, 0, 0)), ten)
+def E2(k): # revers, estoc, parade au bouclier
+    g0, d0, e0 = (.27, .27, 1.18), (-.12, .62, .75), (0, 1, -.4); sh = lambda a: (C(-.20 - .06 * a, .34 - .04 * abs(a), 1.18), (-.25, 1, .05))
+    def ten(p, W, o, a): p.tient(W, o, 0, None, coudeD=C(.9, -.4, -.3)); bouclier(p, *sh(a))
+    if k == 'attaque2': return coup(17, [(0, g0), (.30, (-.10, .30, 1.42)), (.50, (.18, .60, 1.24)), (.64, (.50, .26, 1.08)), (1, g0)], [(0, d0), (.30, (-.85, -.10, .55)), (.44, (-.35, .85, .25)), (.53, (.25, .95, .0)), (.66, (.90, .15, -.15)), (1, d0)], [(0, e0), (.3, (-.3, .9, .2)), (.5, (.8, .3, -.3)), (.66, (.3, -.8, -.3)), (1, e0)], [(0, 0), (.3, -.7), (.52, 1), (.66, .8), (1, 0)], lambda a: debout(**pas_(a, .24, .08, .16, .06), av=.12 * a, yaw=-.4 + .1 * a, pench=.10 + .14 * a, tors=.45 - .55 * (a + .7) / 1.7, tete=(0, 0, 0)), ten)
+    if k == 'attaque3': return coup(16, [(0, g0), (.30, (.36, -.14, 1.20)), (.50, (.05, .74, 1.30)), (.62, (.06, .70, 1.28)), (1, g0)], [(0, d0), (.30, (-.14, 1, .06)), (.5, (-.02, 1, .02)), (.62, (-.02, 1, .02)), (1, d0)], [(0, e0), (.3, (0, 0, -1)), (.62, (0, 0, -1)), (1, e0)], [(0, 0), (.3, -.7), (.50, 1), (.62, 1), (1, 0)], lambda a: debout(**pas_(a, .24, .08, .34, .15), av=.24 * a, yaw=-.5 + .35 * a, pench=.10 + .20 * a, tors=-.2 + .8 * a, tete=(0, 0, 0)), ten)
+    def tp(p, W, o, a): p.tient(W, o, 0, None, coudeD=C(.9, -.4, -.3)); w = -a; bouclier(p, C(-.17 + .13 * w, .36 + .06 * w, 1.20 + .22 * w), (-.15 + .12 * w, 1, .05 + .25 * w))
+    return coup(14, [(0, g0), (.3, (.36, .02, 1.12)), (.55, (.36, .02, 1.12)), (1, g0)], [(0, d0), (.3, (.25, .25, .95)), (.55, (.25, .25, .95)), (1, d0)], [(0, e0), (1, e0)], [(0, 0), (.26, -1), (.58, -.9), (1, 0)], lambda a: debout(((.17, -.22 + .06 * a), (-.13, .24)), (.7, -.05), .08 - .08 * a, .06 * a, 0, -.4, .10 - .10 * a, .1 - .3 * a, (-.18 * a, 0, 0)), tp)
+def D2(k): # fauchage de côté, parade au manche
+    g0, d0, e0 = (.12, .30, 1.20), (.18, .25, .95), (0, 1, 0); ten = lambda p, W, o, a: p.tient(W, o, 0, -.20)
+    if k == 'attaque2': return coup(18, [(0, g0), (.32, (.40, .02, 1.30)), (.52, (.08, .54, 1.14)), (.68, (-.20, .36, 1.05)), (1, g0)], [(0, d0), (.32, (.80, -.55, .35)), (.46, (.55, .75, .15)), (.55, (.0, 1, .0)), (.70, (-.85, .45, -.10)), (1, d0)], [(0, e0), (.32, (.3, .9, 0)), (.5, (-.9, .3, 0)), (.7, (-.3, -.9, 0)), (1, e0)], [(0, 0), (.32, -.8), (.54, 1), (.70, .8), (1, 0)], lambda a: debout(**pas_(a, .24, .08, .16, .08), av=.12 * a, yaw=-.35 + .15 * a, pench=.12 + .16 * a, tors=-.35 + .75 * (a + .8) / 1.8, tete=(0, 0, 0)), ten)
+    return coup(14, [(0, g0), (.30, (.16, .38, 1.44)), (.55, (.16, .34, 1.44)), (1, g0)], [(0, d0), (.30, (.94, .10, .32)), (.55, (.96, .06, .26)), (1, d0)], [(0, e0), (1, e0)], [(0, 0), (.3, -1), (.55, -.8), (1, 0)], lambda a: debout(((.18, -.22 + .08 * a), (-.14, .24)), (.7, -.05), .08 - .08 * a, .08 * a, 0, -.35, .12 + .14 * a, .1, (-.08 * a, 0, 0)), ten)
+for S, f, ks in (('H', H2, ('attaque2', 'attaque3', 'pare')), ('F', F2, ('attaque2', 'pare')), ('E', E2, ('attaque2', 'attaque3', 'pare')), ('D', D2, ('attaque2', 'pare'))):
+    for k in ks: clip(f'{S}_{k}', list(f(k)), 0, pas=0)
+# ---- premier rang à genou : on tire par-dessus lui ----
+def genou(rec=0., tors=0., tete=(0, 0, 0), pench=.06):
+    p = Pose(); p.root = J[0] + C(.02, -.02 - .05 * rec, -.43); Y = Rz(-.45); p.corps(Y @ euler(pench * .4), Y @ Rz(tors * .4) @ euler(pench * .7), Y @ Rz(tors) @ euler(pench), None, euler(*tete)); p.jambe('D', C(.20, -.50, .11), C(.30, .75, -1), Rz(-.35) @ Rx(1.05)); p.jambe('G', C(-.10, .36, .072), C(-.10, 1, .35), Rz(.05)); return p
+def f_genou():
+    for i in range(22):
+        t = i / 21; k = float(interp([(0, 0), (.30, 1), (.80, 1), (1, 0)], t)); rec = float(np.exp(-((t - .56) / .035) ** 2) if t < .56 else np.exp(-(t - .56) / .07)); p = genou(rec, -.25 - .2 * k, (.12 * k, -.16 * k, .12 * k), .06 + .08 * k - .12 * rec); dr = nrm(np.array([-.35, .75, .55]) * (1 - k) + np.array([-.03, 1, .03 + .10 * rec]) * k); pt = np.array([.17, .14, .72]) * (1 - k) + np.array([.115, .315, 1.035]) * k; pt[1] -= .05 * rec; pt[2] += .02 * rec; p.tient(M(dr, np.array([.2, .5, -.6]) * (1 - k) + np.array([0, 0, -1]) * k), C(*pt), 0, .43, coudeD=C(1, -.25, -.55), coudeG=C(-.35, 0, -1)); yield p
+clip('F_genou', list(f_genou()), 0, pas=0)
+# ---- échelle : diagonale main droite + pied gauche, chacun se pose sur un vrai barreau (échelle verticale à ECH devant) ----
+BAR, ECH = .375, .46
+def dos_(p, S):
+    W = p.R['torse']; c = p.P['torse']; q = lambda r, f, u: c + W @ (C(r, f, u) - J[ix['torse']])
+    if S == 'H': p.arme = (W @ M((-.10, .05, 1), (.3, .9, 0)), q(.21, -.17, 1.15))   # la pique monte presque droite, dans le dos
+    elif S == 'F': p.arme = (W @ M((-.50, -.04, .86), (.3, .9, 0)), q(.20, -.20, .98))
+    else: p.arme = (I3 * .001, q(.25, .05, .95)); p.arme2 = (W @ M((.05, -1, .12), (0, 0, -1)), q(0, -.19, 1.22))
+def grimpe(S, n=20):
+    for i in range(n):
+        u = i / n; p = Pose(); p.root = J[0] + C(.035 * np.sin(u * 2 * np.pi), .02, -.13 + .012 * np.cos(u * 4 * np.pi)); r = .07 * np.sin(u * 2 * np.pi); T = euler(.13, -r * .6, r); p.corps(euler(.05, r * .5, -r), T, T, None, euler(-.30, 0, r * .5))
+        def bar(ph): # hauteur d'un point d'appui par rapport au corps, et distance à l'échelle
+            v = (u + ph) % 1; a = .58
+            if v < a: return .5 * BAR * 2 - v * 2 * BAR, 0.
+            w = (v - a) / (1 - a); e = w * w * (3 - 2 * w); return .5 * BAR * 2 - a * 2 * BAR + e * 2 * BAR * a - (w * 0), np.sin(w * np.pi)
+        for q, s, ph in (('G', -1, 0), ('D', 1, .5)):
+            h, l = bar(ph); p.jambe(q, C(.115 * s, ECH - .13 - .11 * l, .16 + h), C(.45 * s, 1, .25), Rz(-.12 * s) @ Rx(-.10 + .35 * l))
+            h, l = bar(ph + .5); p.bras(q, C(.20 * s, ECH - .02 - .10 * l, 1.56 + h), C(-s, 0, .05), C(.75 * s, -.35, -.75))
+        dos_(p, S); yield p
+def pousse(S): # les défenseurs repoussent l'échelle
+    for i in range(16):
+        u = i / 16; a = .5 - .5 * np.cos(u * 2 * np.pi); p = debout(((.15, -.36), (-.14, .20)), (.3, -.1), .10 + .03 * a, .02 + .10 * a, 0, 0, .26 + .12 * a, 0, (-.05, 0, 0))
+        for q, s in (('G', -1), ('D', 1)): p.bras(q, C(.19 * s, .50 + .16 * a, 1.24 - .03 * a), C(-.3 * s, .1, 1), C(.8 * s, -.2, -.6))
+        dos_(p, S); yield p
+for S in 'FEH': clip(S + '_grimpe', list(grimpe(S)), 1, pas=2 * BAR); clip(S + '_pousse', list(pousse(S)), 1, pas=0)
+# ---- se relever (capture réelle) ----
+def releve():
+    c = Capture('111/111_08.bvh'); c.tourne(1380); K = [(0, 960), (.35, 1120), (1, 1390)]
+    for i in range(26):
+        t = i / 25; f = float(np.interp(t, [k[0] for k in K], [k[1] for k in K])); m = c.sample(f); p = applique(m, bras=True, tete=.8, sol=1); e = max(0., min(1., (t - .25) / .6)); e = e * e * (3 - 2 * e); p.arme = (M(np.array([.35, .9, .02]) * (1 - e) + np.array([-.10, .6, .8]) * e, (0, .4, -1)), p.P['mainD'] + C(0, .05, -.04)); p.arme2 = (M((-.4, 1, .1)), p.P['mainG'] + C(-.03, .05, 0)); yield p
+L_ = list(releve()); print('releve bassin', np.round([p.P['bassin'][2] for p in L_][::4], 2), 'place', np.round([p.P['bassin'][:2] for p in L_][::6], 2).tolist()); clip('releve', L_, 0, pas=0)
 # ---- morts (captures réelles) et hourra ----
 def mort(f, nom, avant, duree, sens):
     c = Capture(f); z = c.p['Hips'][:, 2] * c.k; z = z - c.sol * c.k; b = next(i for i in range(len(z)) if z[i] < .30); a = b - avant; c.tourne(a); L = []; n = 24

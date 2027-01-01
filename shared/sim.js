@@ -34,6 +34,7 @@ const ORDER_A = ['soldat', 'garde', 'sapeur', 'tambour', 'cavalier', 'dragon', '
  *  À plusieurs : allies = [{def, train, arms, boost}] défendent aussi le château ; chaque bataillon peut avoir own (numéro du joueur), train, arms, boost.
  *  plan = le château dessiné par son joueur (voir plan.js) ; sans plan, c'est le château carré des brigands et des forteresses de clan.
  *  v = version des règles : avant la 5, tout le monde pouvait casser les portes ; depuis, il faut un bélier (ou des échelles : e dans un bataillon).
+ *  depuis la 7, la physique compte : élan, recul, hommes renversés, chutes, échelles repoussées, boulets qui rebondissent.
  *  boost = [force, vie] (savoirs du clan). Chaque soldat garde le numéro de son propriétaire dans u.own. */
 export class Sim {
   constructor(setup) {
@@ -41,7 +42,7 @@ export class Sim {
     this.c = CASTLES[setup.castle]; const S = this.S = setup.plan ? TAILLE[setup.castle] : this.c.s, neuf = setup.v !== 3;   // v3 : batailles commencées avant les grands domaines
     this.keep = { x: 0, z: setup.plan ? KEEP.z : -S * .38, r: this.c.keep || 2.6 + setup.castle * .5 }; this.G = null;
     this.flag = { x: 0, z: this.keep.z + this.keep.r + 2.6 };
-    this.tick = 0; this.units = []; this.shots = []; this.events = []; this.fires = []; this.open = []; this.siege = !(setup.v < 5); this.prise = this.siege ? 10 : CAPTURE_S; this.echelles = []; this.cri = {}; this.salves = {}; this.avis = []; this.capture = 0; this.over = null;
+    this.tick = 0; this.units = []; this.shots = []; this.events = []; this.fires = []; this.open = []; this.siege = !(setup.v < 5); this.phys = setup.v > 6; this.MO = this.phys ? 34 : MONTEE; this.DE = this.phys ? 11 : DESCENTE; this.prise = this.siege ? 10 : CAPTURE_S; this.echelles = []; this.cri = {}; this.salves = {}; this.avis = []; this.capture = 0; this.over = null;
     this.buildCastle(); if (this.G && neuf) this.S = Math.max(12, Math.ceil(this.G.H)); this.loin = neuf ? Math.min(66, this.S + 28) : this.S + 28; this.placeDefenders(); this.placeAttackers();
     this.hadDef = this.units.some(u => u.side === 'D');
   }
@@ -69,7 +70,7 @@ export class Sim {
     this.units.push({ id: this.units.length, side, own: w.own || 0, type, d, lvl, hp, max: hp, dmg: d.dmg * m * (w.boost?.[0] || 1), x, z, px: x, pz: z, hx: 0, hz: side === 'A' ? -1 : 1,
       // Toutes les fiches ont exactement les mêmes champs : le moteur JavaScript va alors quatre fois plus vite.
       moved: false, hitT: null, atkT: null, deadT: null, mel: false, fx: 0, fz: 0, stuck: 0, post: '', home: null, wside: '', group: -1, wall: -1, cov: .6, wx: x, wz: z, kx: 0, kz: 0, wt: -1,
-      cd: d.cd * this.rand(), alive: true, gone: false, high: false, order: 'tenir', bid: -1, tx: x, tz: z, run: 0, still: 0, atkB: 1, defB: 1, foe: null, tgt: null, ech: false, but: null, esc: -1, el: null, pas: -1, pk: -1, dehors: false, sal: 0, tue: 0, st: 0, sd: 0, bx: 0, bz: 0, vb: -1, esk: null, ...extra });
+      cd: d.cd * this.rand(), alive: true, gone: false, high: false, order: 'tenir', bid: -1, tx: x, tz: z, run: 0, still: 0, atkB: 1, defB: 1, foe: null, tgt: null, ech: false, but: null, esc: -1, el: null, pas: -1, pk: -1, dehors: false, sal: 0, tue: 0, st: 0, sd: 0, bx: 0, bz: 0, vb: -1, esk: null, va: 0, ix: 0, iz: 0, bas: 0, par: -99, pous: -99, ...extra });
   }
 
   placeDefenders() {
@@ -260,7 +261,8 @@ export class Sim {
     }
     let e = null, bd = Infinity; for (const q of this.echelles) { if (!this.auPied(u, q)) continue; const d = dist(u.x, u.z, q.x, q.z); if (d < bd) { bd = d; e = q; } }
     if (e) {
-      if (bd < 2.6 && this.tick >= e.pret) { e.pret = this.tick + 5; u.el = e; u.esc = 0; u.x = e.x; u.z = e.z; return true; }
+      if (e.tombe && bd < 2.6 && this.tick > e.tombe + 24) { e.tombe = 0; e.at = e.pret = this.tick + 16; u.hx = -e.nx; u.hz = -e.nz; this.events.push({ e: 'echelle', x: e.x, z: e.z }); return true; }   // on la relève
+      if (bd < 2.6 && this.tick >= e.pret) { e.pret = this.tick + (this.phys ? 6 : 5); u.el = e; u.esc = 0; u.x = e.x; u.z = e.z; return true; }
       if (bd > 2.2 && this.walk(u, e.x, e.z, 1.6) === null) return false; const f = bd < 9 && this.foeOf(u); if (f && u.d.ranged) this.strike(u, f); return true;
     }
     // Un camarade porte une échelle : on le suit. S'il ne bouge pas, on la lui prend.
@@ -270,8 +272,8 @@ export class Sim {
   }
   /** Sur l'échelle : on monte, on passe le mur, on saute dans la cour. */
   monte(u) {
-    const e = u.el, f = ++u.esc; u.hx = -e.nx; u.hz = -e.nz; u.still = 0; if (f <= MONTEE) { u.x = e.x; u.z = e.z; return; }
-    const k = (f - MONTEE) / DESCENTE; u.x = e.x + (e.lx - e.x) * k; u.z = e.z + (e.lz - e.z) * k; if (f < MONTEE + DESCENTE) return;
+    const e = u.el, f = ++u.esc; u.hx = -e.nx; u.hz = -e.nz; u.still = 0; if (f <= this.MO) { u.x = e.x; u.z = e.z; return; }
+    const k = (f - this.MO) / this.DE; u.x = e.x + (e.lx - e.x) * k; u.z = e.z + (e.lz - e.z) * k; if (f < this.MO + this.DE) return;
     u.esc = -1; u.el = null; u.but = null; u.tgt = u.foe = null; if (u.order === 'grimper') { u.order = 'entrer'; u.bid = -1; }
     // Le dernier tire l'échelle derrière lui s'il reste un mur à passer.
     const i = this.echelles.indexOf(e); if (i >= 0 && !u.ech && this.shut(u) && !this.units.some(v => v.side === 'A' && v.alive && !v.gone && !v.d.mount && !v.d.big && v !== u && (v.el === e || v.order !== 'tenir' && v.order !== 'replier' && dist(v.x, v.z, e.x, e.z) < 18 && this.auPied(v, e)))) { this.echelles.splice(i, 1); u.ech = true; }
@@ -367,10 +369,39 @@ export class Sim {
     const d0 = dist(u.x, u.z, tx, tz); if (d0 <= stop) return true;
     const w = this.G ? this.chemin(u, tx, tz, b) : this.route(u, tx, tz); if (!w) return null;
     const dx = w[0] - u.x, dz = w[1] - u.z, d = sq(dx * dx + dz * dz) || 1;
-    let v = u.d.speed * (u.atkB > 1 ? 1.06 : 1); if (this.G && this.G.dansFosse(u.x, u.z)) { v *= FOSSES[this.G.fosse].slow; u.run = 0; }
+    let v = u.d.speed * (u.atkB > 1 ? 1.06 : 1); if (this.G && this.G.dansFosse(u.x, u.z)) { v *= FOSSES[this.G.fosse].slow; u.run = 0; } if (this.phys) v = this.elan(u, v, dx / d, dz / d);
     const step = Math.min(v * TICK, d); u.x += dx / d * step; u.z += dz / d * step;
     u.hx = dx / d; u.hz = dz / d; u.run += step; u.moved = true;
     return false;
+  }
+
+  // ---------- Physique (règles 7) : tout le monde a un poids et un élan ----------
+  /** On ne part pas à pleine vitesse, et on ralentit pour tourner. */
+  elan(u, v, x, z) { const c = u.hx * x + u.hz * z; if (c < .2) u.va *= .5; else if (c < .8) u.va *= .85; u.va = Math.min(v, Math.max(u.va, v * .25) + (u.d.mount ? 5 : u.d.big ? 2.5 : 6.5) * TICK); return u.va; }
+  /** Un choc : l'homme recule de f mètres par seconde dans la direction (x, z), puis ses pieds le freinent. */
+  pousse(v, x, z, f) { if (v.high || v.el || v.st || v.d.big) return; const d = sq(x * x + z * z) || 1, k = f * (v.d.mount ? .35 : 1) / d; v.ix = clamp(v.ix + x * k, -7, 7); v.iz = clamp(v.iz + z * k, -7, 7); }
+  /** À terre pour n dixièmes de seconde : il ne fait plus rien tant qu'il n'est pas relevé. */
+  renverse(v, n) { if (!v.alive || v.gone || v.high || v.el || v.st || v.d.mount || v.d.big || v.bas > 0) return; v.bas = n; v.va = 0; v.run = 0; v.foe = v.tgt = null; this.events.push({ e: 'renverse', u: v.id, n }); }
+  /** Il lâche l'échelle. Plus il est haut, plus il se fait mal. */
+  chute(v) {
+    const e = v.el, k = Math.min(1, v.esc / this.MO), dedans = v.esc > this.MO; v.el = null; v.esc = -1; this.events.push({ e: 'chute', u: v.id, h: k });
+    if (dedans) { v.x = e.lx; v.z = e.lz; } else { const l = (this.rand() - .5) * 1.2, n = .3 + k * .9; v.x = e.x + e.nx * n - e.nz * l; v.z = e.z + e.nz * n + e.nx * l; this.constrain(v, e.x, e.z); }
+    this.hurt(v, 3 + 24 * k, null, { f: 0, w: 'chute' }); this.renverse(v, 24 + Math.round(k * 12));
+  }
+  /** Les défenseurs du haut repoussent l'échelle : facile si elle est vide, impossible si elle est pleine d'hommes. */
+  repousse(e) {
+    if (e.tombe) return; let m = 0, n = 0; for (const u of this.units) if (u.el === e && u.esc <= this.MO) m++; if (m > 4) { e.eff = 0; return; }
+    // Les deux hommes d'armes les plus proches, sur ce mur, courent à l'échelle ; les tireurs ne poussent que s'ils sont déjà à côté.
+    const b = this.b[e.b], [ux, uz] = this.axe(b), x = e.x - e.nx * 2.6, z = e.z - e.nz * 2.6, L = []; for (const u of this.units) { if (u.side !== 'D' || !u.high || !u.alive || u.st || u.order !== 'tenir') continue; const l = (u.x - b.x) * ux + (u.z - b.z) * uz; if (l > b.hw || l < -b.hw || Math.abs((u.x - x) * e.nx + (u.z - z) * e.nz) > 2.6) continue; const d = dist(u.x, u.z, x, z); if (d < (u.d.ranged ? 2.3 : 9)) L.push([d, u]); }
+    L.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id); for (const [d, u] of L.slice(0, 2)) { u.pous = this.tick; if (d < 2.3) { if (this.tick >= e.at) { n++; u.hx = e.nx; u.hz = e.nz; } continue; } const q = Math.min(u.d.speed * TICK, d); u.hx = (x - u.x) / d; u.hz = (z - u.z) / d; u.x += u.hx * q; u.z += u.hz * q; u.run += q; u.still = 0; u.moved = true; }
+    if (!n) { e.eff = 0; return; } e.eff = (e.eff || 0) + n / (1 + m * .6); if (e.eff < 24) return;
+    e.tombe = this.tick; e.pret = Infinity; e.eff = 0; this.events.push({ e: 'repousse', x: e.x, z: e.z, id: e.id }); for (const u of this.units) if (u.el === e) this.chute(u);
+    for (const u of this.units) if (u.side === 'A' && u.alive && !u.gone && !u.el && !u.bas) { const a = (u.x - e.x) * e.nx + (u.z - e.z) * e.nz, l = (u.x - e.x) * e.nz - (u.z - e.z) * e.nx; if (a > .5 && a < 6 && l < .5 && l > -.5 && this.rand() < .5) { this.hurt(u, 10, null, { x: e.x, z: e.z, f: 1, w: 'chute' }); this.renverse(u, 20); } }
+  }
+  /** Un mur ou une tour s'écroule : gare à ceux qui sont dessous. */
+  ecrase(b) {
+    const t = b.kind === 'tour', r = t ? 5.5 : 3.8; for (const v of this.units) { if (!v.alive || v.gone || v.high || v.el || v.st || v.d.big) continue; const [ux, uz] = t ? [0, 0] : this.axe(b), l = (v.x - b.x) * ux + (v.z - b.z) * uz; if (!t && (l > b.hw + .6 || l < -b.hw - .6)) continue;
+      const dx = v.x - b.x - ux * l, dz = v.z - b.z - uz * l, d = sq(dx * dx + dz * dz); if (d >= r) continue; this.pousse(v, dx, dz, 4.5 * (1 - d / r) + 1); this.hurt(v, 34 * (1 - d / r) + 6, null, { x: b.x + ux * l, z: b.z + uz * l, f: 3.5, w: 'pierre' }); this.renverse(v, 26); }
   }
 
   // ---------- Combat ----------
@@ -413,22 +444,24 @@ export class Sim {
     for (const v of this.units) if (v.side !== u.side && v.alive && !v.gone && filter(v)) { const d = dist(u.x, u.z, v.x, v.z); if (d < bd) { bd = d; best = v; } }
     return best;
   }
-  hurt(v, dmg, by) {
-    if (!v.alive || v.gone) return;
+  /** o = d'où vient le coup, pour la physique : { x, z, f: force, w: genre }. */
+  hurt(v, dmg, by, o) {
+    if (!v.alive || v.gone) return; const X = o?.x ?? by?.x ?? v.x, Z = o?.z ?? by?.z ?? v.z, F = o?.f ?? 1, W = o?.w || ''; if (v.bas > 0) dmg *= 1.2;
     if (v.high) dmg *= v.cov; else if (v.still > 1.5) dmg *= .85;   // abrité / en position
     dmg *= (v.d.arm || 1) * v.defB;
     v.hp -= dmg; v.hitT = this.tick;
-    if (v.hp <= 0) { if (by) by.tue++; v.alive = false; v.deadT = this.tick; this.events.push({ e: 'mort', u: v.id }); if (v.ech) this.releve(v); if (v.el) v.el = null; }
+    if (v.hp <= 0) { if (by) by.tue++; v.alive = false; v.deadT = this.tick; this.events.push({ e: 'mort', u: v.id, x: X, z: Z, f: F, w: W }); if (v.ech) this.releve(v); if (v.el) { const e = v.el, q = v.esc; v.el = null; if (this.phys) for (const w of this.units) if (w.el === e && w.alive && w.esc < q && q - w.esc < 13 && this.rand() < .3) this.chute(w); } } // un corps qui tombe emporte celui d'en dessous
+    else { if (W) this.events.push({ e: 'touche', u: v.id, x: X, z: Z, f: F, w: W }); if (this.phys && v.el && (F > 3 || W === 'balle' && this.rand() < .22)) this.chute(v); }
   }
   /** Un porteur tombe : le camarade le plus proche ramasse l'échelle. */
   releve(v) { v.ech = false; let p = null, bd = 16; for (const w of this.units) if (w.side === 'A' && w.own === v.own && w.alive && !w.gone && !w.ech && !w.d.mount && !w.d.big) { const d = dist(v.x, v.z, w.x, w.z); if (d < bd) { bd = d; p = w; } } if (p) { p.ech = true; p.but = v.but; } v.but = null; }
   damageB(b, dmg) {
     if (!b.alive || dmg <= 0) return; b.hp -= dmg; b.hitT = this.tick;
     if (b.hp <= 0) {
-      b.hp = 0; b.alive = false; b.deadT = this.tick; if (b.kind !== 'tour') this.open.push(b); if (this.G) this.G.tombe(b); this.events.push({ e: 'ruine', b: b.id });
-      if (b.kind === 'mur' && this.echelles.length) { for (const u of this.units) if (u.el && u.el.b === b.id) { u.x = u.el.x; u.z = u.el.z; u.el = null; u.esc = -1; if (u.alive) this.hurt(u, 30); } this.echelles = this.echelles.filter(e => e.b !== b.id); }
+      b.hp = 0; b.alive = false; b.deadT = this.tick; if (b.kind !== 'tour') this.open.push(b); if (this.G) this.G.tombe(b); this.events.push({ e: 'ruine', b: b.id }); if (this.phys && b.kind !== 'porte') this.ecrase(b);
+      if (b.kind === 'mur' && this.echelles.length) { for (const u of this.units) if (u.el && u.el.b === b.id) { u.x = u.el.x; u.z = u.el.z; u.el = null; u.esc = -1; if (u.alive) this.hurt(u, 30); if (this.phys) this.renverse(u, 30); } this.echelles = this.echelles.filter(e => e.b !== b.id); }
       if (b.kind === 'mur') for (const u of this.units) if (u.alive && u.high && (this.G ? u.wall === b.id : u.wside === b.side)) {
-        const l = this.lateral(b, u.x, u.z); if (this.G || l > -b.hw && l < b.hw) { u.high = false; u.post = 'donjon'; u.x -= b.nx * 2; u.z -= b.nz * 2; u.home = this.G ? [this.flag.x, this.flag.z] : [u.x * .5, this.flag.z + 1.5]; this.hurt(u, 45); }
+        const l = this.lateral(b, u.x, u.z); if (this.G || l > -b.hw && l < b.hw) { u.high = false; u.post = 'donjon'; u.x -= b.nx * 2; u.z -= b.nz * 2; u.home = this.G ? [this.flag.x, this.flag.z] : [u.x * .5, this.flag.z + 1.5]; this.hurt(u, 45); if (this.phys) this.renverse(u, 32); }
       }
     }
   }
@@ -442,18 +475,23 @@ export class Sim {
     if (u.d.ranged && !near) {
       const t = this.fly(u, d), ball = u.d.shot === 'balle', sal = ball && u.sal > this.tick, ok = this.rand() < (ball ? u.d.acc - .35 * d / u.d.range + (sal ? .2 : 0) : .8); if (sal) { u.sal = 0; dmg *= 1.25; }
       this.events.push({ e: 'tir', u: u.id, t: u.type, s: u.d.shot, x: u.x, z: u.z, high: u.high, tx: v.x, tz: v.z, thigh: v.high, T: t });
-      if (ball) { if (ok) this.hurt(v, dmg, u); }
-      else { const e = ok ? 0 : u.d.lob ? 4 : 2.2; this.shots.push({ at: this.tick + Math.max(1, Math.round(t / TICK)), x: v.x + e * (this.rand() - .5) * 2, z: v.z + e * (this.rand() - .5) * 2, r: u.d.splash, dmg, side: u.side, high: v.high, lob: u.d.lob, fire: u.d.fire, ty: u.type, s: u.d.shot, by: u }); }
+      if (ball) { if (ok) this.hurt(v, dmg, u, { x: u.x, z: u.z, f: 1.4, w: 'balle' }); }
+      else { const e = ok ? 0 : u.d.lob ? 4 : 2.2; this.shots.push({ at: this.tick + Math.max(1, Math.round(t / TICK)), x: v.x + e * (this.rand() - .5) * 2, z: v.z + e * (this.rand() - .5) * 2, r: u.d.splash, dmg, side: u.side, high: v.high, lob: u.d.lob, fire: u.d.fire, ty: u.type, s: u.d.shot, by: u, ux: (v.x - u.x) / d, uz: (v.z - u.z) / d, nb: 0 }); }
       return;
     }
-    if (u.high) { dmg *= .7; this.events.push({ e: 'pierre', x: u.x, z: u.z, tx: v.x, tz: v.z }); }
+    let f = 1.2, w = 'lame'; if (u.high) { dmg *= .7; w = 'pierre'; f = 1.6; this.events.push({ e: 'pierre', x: u.x, z: u.z, tx: v.x, tz: v.z }); }
     else {
       if (v.d.mount) dmg *= u.d.cav || 1;
-      if (u.d.mount) { if (u.run > 7 && u.d.chg > 1) { dmg *= u.d.chg; this.events.push({ e: 'charge', x: v.x, z: v.z }); } if (v.d.ranged) dmg *= 1.25; }
+      if (u.d.mount) { if (u.run > 7 && u.d.chg > 1) { dmg *= u.d.chg; f = 4.5; w = 'charge'; this.events.push({ e: 'charge', x: v.x, z: v.z }); } if (v.d.ranged) dmg *= 1.25; }
+      if (this.phys) {
+        // Il voit venir le coup : il peut le parer, surtout avec un bouclier ; l'assaillant, qui s'élance, pare plus souvent.
+        if (w === 'lame' && !v.d.ranged && !v.d.mount && !v.d.big && !v.bas && v.hx * (u.x - v.x) + v.hz * (u.z - v.z) > 0 && this.rand() < (v.side === 'A' ? .3 : .1) + (v.d.arme === 'epee' ? .1 : 0)) { dmg *= .15; f = .4; v.par = this.tick; this.events.push({ e: 'pare', u: v.id, by: u.id, x: (u.x + v.x) / 2, z: (u.z + v.z) / 2 }); } else dmg *= 1.2;
+        this.pousse(v, v.x - u.x, v.z - u.z, w === 'charge' ? 6 : f * (u.d.mount ? 1.6 : 1.1)); if (w === 'charge') { u.va *= .55; if (this.rand() < .75) this.renverse(v, 28); }
+      }
       this.events.push({ e: 'choc', x: (u.x + v.x) / 2, z: (u.z + v.z) / 2 });
-      if (u.d.sweep) { let n = u.d.sweep - 1; for (const w of this.units) if (n > 0 && w !== v && w.side !== u.side && w.alive && !w.gone && this.canHit(u, w, u.d.range) < Infinity) { this.hurt(w, dmg * .8, u); n--; } }
+      if (u.d.sweep) { let n = u.d.sweep - 1; for (const w of this.units) if (n > 0 && w !== v && w.side !== u.side && w.alive && !w.gone && this.canHit(u, w, u.d.range) < Infinity) { this.hurt(w, dmg * .8, u, { x: u.x, z: u.z, f: 1.6, w: 'lame' }); n--; } }
     }
-    u.run = 0; this.hurt(v, dmg, u);
+    u.run = 0; this.hurt(v, dmg, u, { x: u.x, z: u.z, f, w });
   }
   strikeB(u, b, tx, tz) {
     const d = dist(u.x, u.z, tx, tz) || 1; u.hx = (tx - u.x) / d; u.hz = (tz - u.z) / d;
@@ -577,7 +615,7 @@ export class Sim {
     const cx = u.bx - u.px, cz = u.bz - u.pz; u.bx = u.px; u.bz = u.pz; u.stuck = cx * cx + cz * cz < .0009 ? u.stuck + 1 : 0; if (u.stuck > 60) { u.order = 'tenir'; u.vb = -1; u.post = 'porte'; u.home = [u.x, u.z]; u.dehors = !this.inside(u.x, u.z); }
   }
   thinkD(u) {
-    if (u.st) return this.marches(u); if (this.feu(u)) return; if (u.order !== 'tenir') return this.obeit(u);
+    if (u.st) return this.marches(u); if (this.phys && u.high && u.pous === this.tick - 1) return; if (this.feu(u)) return; if (u.order !== 'tenir') return this.obeit(u);
     const foe = this.foeOf(u);
     if (u.high) { if (foe) this.strike(u, foe); return; }
     if (foe) return this.strike(u, foe);
@@ -606,21 +644,24 @@ export class Sim {
   step() {
     if (this.over) return; if (this.tick % 8 === 0) this.courage(); this.tick++; this.events.length = 0; if (this.avis.length) { this.events.push(...this.avis); this.avis.length = 0; }
     for (const s of this.shots) if (s.at <= this.tick) {
-      this.events.push({ e: 'boum', x: s.x, z: s.z, ty: s.ty, s: s.s, b: s.b, high: s.high, fire: s.fire });
+      this.events.push({ e: 'boum', x: s.x, z: s.z, ty: s.ty, s: s.s, b: s.b, high: s.high, fire: s.fire, nb: s.nb, ux: s.ux, uz: s.uz });
       if (s.fire && s.b == null) this.fires.push({ x: s.x, z: s.z, r: s.r, dps: s.fire, side: s.side, end: this.tick + FIRE_S / TICK, at: this.tick });
       if (s.b != null) this.damageB(this.b[s.b], s.dmg);
-      else for (const v of this.units) if (v.side !== s.side && v.alive && !v.gone && (s.lob || v.high === s.high)) { const d = dist(v.x, v.z, s.x, s.z); if (d < s.r) this.hurt(v, s.dmg * (1 - .5 * d / s.r), s.by); }
+      else for (const v of this.units) if (v.side !== s.side && v.alive && !v.gone && (s.lob || v.high === s.high)) { const d = dist(v.x, v.z, s.x, s.z); if (d < s.r) { const k = 1 - d / s.r; if (this.phys) this.pousse(v, v.x - s.x + (s.ux || 0) * .5, v.z - s.z + (s.uz || 0) * .5, 2 + 5 * k); this.hurt(v, s.dmg * (1 - .5 * d / s.r), s.by, { x: s.x - (s.ux || 0) * .4, z: s.z - (s.uz || 0) * .4, f: 2.5 + 4 * k, w: s.s }); if (this.phys && k > .4) this.renverse(v, 22); } }
     }
+    // Un boulet plein ne s'arrête pas au premier choc : il rebondit deux fois, de moins en moins fort.
+    if (this.phys) for (const s of this.shots) if (s.at <= this.tick && s.s === 'boulet' && s.b == null && !s.high && s.nb < 2) { const x = s.x + s.ux * 5.5, z = s.z + s.uz * 5.5; if (this.G ? this.G.vue(s.x, s.z, x, z) : this.inside(s.x, s.z) === this.inside(x, z)) this.shots.push({ ...s, at: this.tick + 3 + s.nb, x, z, dmg: s.dmg * .5, r: 1.3, nb: s.nb + 1 }); }
     if (this.shots.length) this.shots = this.shots.filter(s => s.at > this.tick);
     if (this.fires.length) { this.fires = this.fires.filter(f => f.end > this.tick); for (const f of this.fires) if ((this.tick - f.at) % 5 === 0) for (const v of this.units) if (v.side !== f.side && v.alive && !v.gone && !v.high && dist(v.x, v.z, f.x, f.z) < f.r) this.hurt(v, f.dps * .5); }
 
     for (const u of this.units) if (u.alive && !u.gone) {
       u.px = u.x; u.pz = u.z; u.moved = false; if (u.cd > 0) u.cd -= TICK;
-      const ox = u.x, oz = u.z;
-      if (u.side === 'A') this.thinkA(u); else this.thinkD(u);
+      const ox = u.x, oz = u.z; let g = false;
+      if (u.bas > 0) { u.bas--; if (u.cd < .5) u.cd = .5; } else if (u.side === 'A') this.thinkA(u); else this.thinkD(u);
+      if (this.phys) { if (!u.moved) { if (u.va > 1.5 && !u.high && !u.el && !u.st) this.pousse(u, u.hx, u.hz, u.va * .3); u.va = 0; } if (u.ix || u.iz) { if (!u.high && !u.el && !u.st) { u.x += u.ix * TICK; u.z += u.iz * TICK; g = true; } u.ix *= .72; u.iz *= .72; if (u.ix * u.ix + u.iz * u.iz < .01) u.ix = u.iz = 0; } if (g && !u.moved) this.constrain(u, ox, oz); }
       if (u.moved) { u.still = 0; if (!u.high && !u.el && !u.st) this.constrain(u, ox, oz); } else { u.still += TICK; if (u.still > 1) u.run = 0; }
     }
-    if (this.echelles.length) this.echelles = this.echelles.filter(e => this.b[e.b].alive);
+    if (this.echelles.length) { this.echelles = this.echelles.filter(e => this.b[e.b].alive); if (this.phys) for (const e of this.echelles) this.repousse(e); }
     // Les hommes ne se marchent pas dessus
     const g = this.units.filter(u => u.alive && !u.gone && !u.high && !u.el && !u.st).sort((a, b) => a.x - b.x || a.id - b.id);
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
@@ -634,7 +675,7 @@ export class Sim {
     for (const b of this.b) if (b.kind === 'tour' && b.alive) {
       b.cd -= TICK; if (b.cd > 0) continue;
       let t = null, bd = 30; for (const v of this.units) if (v.side === 'A' && v.alive && !v.gone) { const d = dist(b.x, b.z, v.x, v.z); if (d < bd) { bd = d; t = v; } }
-      if (t) { b.cd = this.c.tcd; const f = b.m ? TOURS[b.m].dmg : 1; this.events.push({ e: 'tir', t: 'tour', x: b.x, z: b.z, tx: t.x, tz: t.z, high: true }); if (this.rand() < .7) this.hurt(t, this.c.tdmg * f * (.9 + .2 * this.rand())); }
+      if (t) { b.cd = this.c.tcd; const f = b.m ? TOURS[b.m].dmg : 1; this.events.push({ e: 'tir', t: 'tour', x: b.x, z: b.z, tx: t.x, tz: t.z, high: true }); if (this.rand() < .7) this.hurt(t, this.c.tdmg * f * (.9 + .2 * this.rand()), null, { x: b.x, z: b.z, f: 1.6, w: 'balle' }); }
     }
     this.checkEnd();
   }

@@ -12,7 +12,7 @@ export { GameError };
 const ones = () => Object.fromEntries(TYPES.map(t => [t, 1]));
 
 const BATTLE_TIMEOUT = 15 * 60 * 1000, MAX_ORDERS = 1500, LOG_MAX = 20;
-const VERSION = 5, REGLES = 6, MAX_FRIENDS = 60;
+const VERSION = 5, REGLES = 7, MAX_FRIENDS = 60;
 const BRIGANDS = ['Fort des Corbeaux', 'Camp du Loup Gris', 'Tour du Gué', 'Fort de la Main Noire', 'Nid du Vautour', 'Moulin Brûlé', 'Fort du Vieux Chêne', 'Repaire du Borgne', 'Bastide des Ronces', 'Fort du Pendu', 'Butte aux Renards', 'Château de Rouillé'];
 
 // ---- Carte : les châteaux sont posés en spirale sur une grille hexagonale un peu irrégulière ----

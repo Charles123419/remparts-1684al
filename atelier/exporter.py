@@ -16,7 +16,8 @@ def met(n, a): global out; out += b'\0' * (-len(out) % 4); sec[n] = [len(out), a
 for k in 'PNUBWI': met(k, np.concatenate(buf[k]))
 for n, Z in (('h', G), ('c', H)): met(n + 'Q', np.round(Z['Q'] * 32767).astype('<i2')); met(n + 'P', np.round(np.clip(Z['P'], -7.9, 7.9) * 4096).astype('<i2'))
 c = np.load(O + '/corps_mur.npz')
-json.dump(dict(echelle=PS, sections=sec, pieces=pieces, h=dict(os=[*c['bones'].tolist(), 'arme', 'arme2'], clips=json.loads(str(G['meta']))), c=dict(os=H['os'].tolist(), clips=json.loads(str(H['meta'])), siege=np.round(H['siege'], 4).tolist())), open(D + '/troupes.json', 'w'), separators=(',', ':')); open(D + '/troupes.bin', 'wb').write(out)
+json.dump(dict(echelle=PS, sections=sec, pieces=pieces, h=dict(os=[*c['bones'].tolist(), 'arme', 'arme2'], joints=np.round(c['J'], 4).tolist(), parent=[int(x) for x in c['parent']], clips=json.loads(str(G['meta']))), c=dict(os=H['os'].tolist(), clips=json.loads(str(H['meta'])), siege=np.round(H['siege'], 4).tolist())), open(D + '/troupes.json', 'w'), separators=(',', ':')); open(D + '/troupes.bin', 'wb').write(out)
+if 'gestes' in sys.argv: print('gestes', len(out) // 1024, 'Ko'); sys.exit()   # seulement les formes et les gestes
 def tex(src, dst, q, alpha=None, size=None):
     im = Image.open(f'{O}/{src}.png')
     if alpha: im = im.convert('RGBA'); a = im.split()[3].point(alpha); im.putalpha(a)

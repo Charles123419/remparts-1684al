@@ -5,6 +5,7 @@ import { THREE, MOBILE, forme } from './gfx.js';
 import { armOf } from '../shared/rules.js';
 import { flagCloth } from './flag.js';
 import { Engins } from './engins.js';
+import { Physique } from './physique.js';
 
 const V3 = THREE.Vector3, M4 = THREE.Matrix4, FPS = 20;
 let A = null, loading = null;   // données communes : pièces, squelettes, textures
@@ -18,20 +19,21 @@ export function loadTroops(on = () => {}) {
     const tex = (n, srgb) => tick(tl.loadAsync(`art/${n}.webp`).then(t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MOBILE ? 2 : 6; return t; }));
     const [J, buf, hc, ho, hn, ec, eo, en, tc, cc, co, cn] = await Promise.all([tick(one('art/troupes.json').then(r => r.json())), tick(forme('troupes')), tex('hommes_c', 1), tex('hommes_o'), tex('hommes_n'), tex('engins_c', 1), tex('engins_o'), tex('engins_n'), tex('tetes_c', 1), tex('cheval_c', 1), tex('cheval_o'), tex('cheval_n')]);
     const S = J.sections, sec = (k, T) => new T(buf, S[k][0], S[k][1]);
-    A = { J, P: sec('P', Int16Array), N: sec('N', Int8Array), U: sec('U', Uint16Array), B: sec('B', Uint8Array), W: sec('W', Uint8Array), I: sec('I', Uint16Array), h: skeleton(J.h, sec('hQ', Int16Array), sec('hP', Int16Array), 19), c: skeleton(J.c, sec('cQ', Int16Array), sec('cP', Int16Array), 99),
+    A = { J, P: sec('P', Int16Array), N: sec('N', Int8Array), U: sec('U', Uint16Array), B: sec('B', Uint8Array), W: sec('W', Uint8Array), I: sec('I', Uint16Array), h: skeleton(J.h, sec('hQ', Int16Array), sec('hP', Int16Array), 19, MOBILE ? 150 : 300, 4), c: skeleton(J.c, sec('cQ', Int16Array), sec('cP', Int16Array), 99),
       atlas: { hommes: { map: hc, orm: ho, normalMap: hn }, engins: { map: ec, orm: eo, normalMap: en }, tetes: { map: tc }, cheval: { map: cc, orm: co, normalMap: cn } } };
   })().catch(e => { loading = null; throw e; });
 }
 /** Transforme les poses (quaternions, repère de l'atelier : z en haut, -y devant) en matrices 3×4 prêtes pour la carte graphique. */
-function skeleton(j, Q, P, weapon) {
-  const nb = j.os.length, n = Q.length / 4 / nb, D = new Float32Array(n * nb * 12), clipOf = new Uint8Array(n); Object.values(j.clips).forEach((c, k) => clipOf.fill(k, c.d, c.d + c.n));
-  for (let f = 0; f < n; f++) for (let b = 0; b < nb; b++) {
-    const i = f * nb + b, o = i * 12; let x = Q[i * 4] / 32767, y = Q[i * 4 + 1] / 32767, z = Q[i * 4 + 2] / 32767, w = Q[i * 4 + 3] / 32767, X = P[i * 3] / 4096, Y = P[i * 3 + 1] / 4096, Z = P[i * 3 + 2] / 4096; const l = 1 / Math.hypot(x, y, z, w); x *= l; y *= l; z *= l; w *= l;
+function skeleton(j, Q, P, weapon, reserve = 0, tete = -1) { // reserve = lignes libres pour les corps qui tombent ; tete = os suivi par le chapeau, qui peut s'envoler (os 21)
+  const n0 = j.os.length, nb = n0 + (tete >= 0 ? 1 : 0), n = Q.length / 4 / n0, D = new Float32Array((n + reserve) * nb * 12), clipOf = new Uint8Array(n); Object.values(j.clips).forEach((c, k) => clipOf.fill(k, c.d, c.d + c.n));
+  for (let f = 0; f < n; f++) for (let b = 0; b < n0; b++) {
+    const i = f * n0 + b, o = (f * nb + b) * 12; let x = Q[i * 4] / 32767, y = Q[i * 4 + 1] / 32767, z = Q[i * 4 + 2] / 32767, w = Q[i * 4 + 3] / 32767, X = P[i * 3] / 4096, Y = P[i * 3 + 1] / 4096, Z = P[i * 3 + 2] / 4096; const l = 1 / Math.hypot(x, y, z, w); x *= l; y *= l; z *= l; w *= l;
     [y, z] = [z, -y]; [Y, Z] = [Z, -Y];   // z en haut → y en haut
     if (b >= weapon && Math.min(X, Y, Z) < -7.5) { const p = f && clipOf[f - 1] === clipOf[f] ? o - nb * 12 : -1; D.fill(0, o, o + 12); if (p >= 0) for (const k of [3, 7, 11]) D[o + k] = D[p + k]; continue; } // arme absente de la main
     D.set([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), X, 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), Y, 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), Z], o);
   }
-  const t = new THREE.DataTexture(D, nb * 3, n, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return { D, nb, clips: j.clips, tex: t };
+  if (tete >= 0) for (let f = 0; f < n; f++) D.copyWithin((f * nb + n0) * 12, (f * nb + tete) * 12, (f * nb + tete + 1) * 12);
+  const t = new THREE.DataTexture(D, nb * 3, n + reserve, THREE.RGBAFormat, THREE.FloatType), sk = { D, nb, clips: j.clips, tex: t, libre: n, reserve, pret: false }; t.onUpdate = () => { sk.pret = true; }; t.needsUpdate = true; return sk;
 }
 
 // ---------- Matières ----------
@@ -96,6 +98,7 @@ const TENUES = {
 /** Tous les hommes d'une compagnie n'ont pas exactement la même tenue. */
 const AUTRES = { soldat: ['habit mains jambes cravate chapeau cuirasse baudrier fourreau', 'habit mains bottes cravate tricorne fourreau baudrier boutons'], mousquetaire: ['habit mains jambes cravate tricorne bandouliere baudrier fourreau boutons sac', 'habit mains bottes cravate chapeau bandouliere giberne boutons'], grenadier: ['habit mains bottes cravate bonnet giberne baudrier boutons'], tireur: ['habit mains jambes cravate chapeau giberne boutons'], servant: ['habit mains jambes cravate tricorne giberne boutons'], garde: ['habit mains bottes cravate casque cuirasse baudrier fourreau'], cavalier: ['habit mains bottes cravate chapeau cuirasse fourreau'] };
 for (const k in AUTRES) AUTRES[k].forEach((v, i) => { TENUES[k + '+' + i] = v; });
+const COIFFES = 'casque chapeau tricorne bonnet_dragon bonnet'.split(' ');
 const ESSENTIEL = new Set('habit jambes bottes casque chapeau tricorne bonnet bonnet_dragon cuirasse tablier caisse mains'.split(' '));
 // arme → [jeu de gestes, pièces en main droite, pièces en main gauche]
 const PRISE = { pique: 'H', hallebarde: 'H', pertuisane: 'H', epee: ['E', 'epee', 'rondache'], mousquet: 'F', fusil: 'F', baionnette: 'F', carabine: 'F', rempart: 'F', hache: 'D', masse: 'D', espadon: 'D', petard: 'G', grenade: 'G', bombe_main: 'G', tambour: ['T', 'baguette', 'baguette'], etendard: ['H', 'hampe'], sabre: 'CS', lance: 'CL', pistolet: 'CP', mousqueton: 'CM', refouloir: 'H', boutefeu: 'H', pousse: ['D', 'rien'] };
@@ -106,10 +109,12 @@ const LEAD = { attaque: .42, tir: .59, G: .59 };   // le coup part un peu après
 export function team(color, flag) { const c = new THREE.Color(color), g = c.r * .3 + c.g * .6 + c.b * .1, f = v => (v * .86 + g * .14) * .95 + .006; return { tint: [f(c.r), f(c.g), f(c.b)], color, flag }; }
 
 const hash = n => { n = Math.imul(n ^ 0x9E3779B9, 0x85EBCA6B); n ^= n >>> 13; n = Math.imul(n, 0xC2B2AE35); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-const _m = new M4(), _r = new M4(), _b = new M4(), _v = new V3(), _s = new V3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), UP = new V3(0, 1, 0);
+const _m = new M4(), _r = new M4(), _b = new M4(), _v = new V3(), _s = new V3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _ax = new V3(), UP = new V3(0, 1, 0);
 
 export class Troops {
-  constructor(scene, max = 200) { this.scene = scene; this.max = max * 3; this.lots = new Map(); this.st = new Map(); this.flags = new Map(); this.G = new THREE.Group(); scene.add(this.G); this.eye = null; this.t = 0; }
+  constructor(scene, max = 200) { this.scene = scene; this.max = max * 3; this.lots = new Map(); this.st = new Map(); this.flags = new Map(); this.G = new THREE.Group(); scene.add(this.G); this.eye = null; this.t = 0; this.phys = null; }
+  /** Met en route la physique des corps. D = le décor solide (voir physique.js). */
+  physique(D) { return this.phys = A && new Physique(A, this, D); }
   /** Caméra de la scène, pour choisir la finesse de chaque soldat et ignorer ceux qu'on ne voit pas. */
   view(cam, px) { this.eye = cam.position; this.px = px; (this.fr ??= new THREE.Frustum()).setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); this.near = 0; }
 
@@ -151,8 +156,8 @@ export class Troops {
   /** Un homme (à pied ou en selle). `mat` = position ; `set` = jeu de gestes de son arme. */
   man(id, mat, lod, tenue, arm, team, p) {
     const A2 = AUTRES[tenue], q = A2 && lod < 2 ? Math.floor(hash(id * 23 + 11) * (A2.length + 1.6)) : 9; if (q < A2?.length) tenue += '+' + q;
-    const [, d, g] = prise(arm), w = hash(id * 41 + 9), r = hash(id * 7 + 3), v = .82 + r * .3, tint = this._t ??= [0, 0, 0]; for (let i = 0; i < 3; i++) tint[i] = team.tint[i] * v;
-    this.add(this.lots.get(`${tenue}.${arm}|${lod}`) || this.lot(`${tenue}.${arm}`, lod, 'hommes', 'h', [...TENUES[tenue].split(' ').filter(n => lod < 2 || ESSENTIEL.has(n)).map(n => [n]), ['a_' + d], ...(g ? [['a_' + g, 20]] : [])]), mat, p, tint, w);
+    const [, d, g] = prise(arm); if (this.phys) { const s = this.st.get(id); if (s) { (s.m ??= new M4()).copy(mat); s.vu = this.t; s.arme = [d, g]; s.coiffe = COIFFES.find(c => TENUES[tenue].split(' ').includes(c)); } } const w = hash(id * 41 + 9), r = hash(id * 7 + 3), v = .82 + r * .3, tint = this._t ??= [0, 0, 0]; for (let i = 0; i < 3; i++) tint[i] = team.tint[i] * v;
+    this.add(this.lots.get(`${tenue}.${arm}|${lod}`) || this.lot(`${tenue}.${arm}`, lod, 'hommes', 'h', [...TENUES[tenue].split(' ').filter(n => lod < 2 || ESSENTIEL.has(n)).map(n => COIFFES.includes(n) ? [n, 21] : [n]), ['a_' + d], ...(g ? [['a_' + g, 20]] : [])]), mat, p, tint, w);
     const h = Math.floor(hash(id * 13 + 5) * 4); this.add(this.lot('tete' + h, lod, 'tetes', 'h', [['tete' + h]]), mat, p, tint, w);
     if (arm === 'etendard' && team.flag) this.banner(team, _b.multiplyMatrices(mat, this.bone(A.h, p, 19, _r)));
   }
@@ -166,19 +171,24 @@ export class Troops {
    */
   draw(type, arm, x, y, z, yaw, team, o) {
     if (!A) return; arm = armOf(type, arm); const id = o.id, big = type === 'canon' || type === 'mortier' || type === 'belier', horse = type === 'cavalier' || type === 'dragon'; let lod = 0;
-    if (this.eye) { _v.set(x, y + 1, z); if (!this.fr.intersectsSphere(this._sp ??= new THREE.Sphere(new V3(), 3.6)) && (this._sp.center.copy(_v), !this.fr.intersectsSphere(this._sp))) return; const h = this.px * 1.8 / Math.max(1, this.eye.distanceTo(_v)); lod = h > (MOBILE ? 330 : 210) && this.near < (MOBILE ? 10 : 26) ? (this.near++, 0) : h > (MOBILE ? 95 : 52) ? 1 : 2; }
-    const sz = .965 + hash(id * 31) * .075, m = this._w ??= new M4(); m.compose(_v.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.setScalar(big ? 1 : sz));
+    if (this.eye) { _v.set(x, y + 1, z); if (!this.fr.intersectsSphere(this._sp ??= new THREE.Sphere(new V3(), 3.6)) && (this._sp.center.copy(_v), !this.fr.intersectsSphere(this._sp))) return; const h = this.px * 1.8 / Math.max(1, this.eye.distanceTo(_v)); this.taille = h; lod = h > (MOBILE ? 330 : 210) && this.near < (MOBILE ? 10 : 26) ? (this.near++, 0) : h > (MOBILE ? 95 : 52) ? 1 : 2; }
+    const sz = .965 + hash(id * 31) * .075, m = this._w ??= new M4(); m.compose(_v.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.setScalar(big ? 1 : sz)); if (o.px || o.pz) { const a = Math.hypot(o.px || 0, o.pz || 0); m.compose(_v, _q.premultiply(_q2.setFromAxisAngle(_ax.set((o.pz || 0) / a, 0, -(o.px || 0) / a), a)), _s); }   // penché vers (px, pz)
+    const corps = this.phys?.corps.get(id); if (corps && corps.etat === 3) return;
     if (type === 'belier') return this.belier(arm, m, lod, team, o); if (big) return this.gun(type, arm, m, lod, team, o); if (horse) return this.rider(type, arm, m, lod, team, o);
-    const tenue = arm === 'etendard' ? 'etendard' : type; this.man(id, m, lod, tenue, arm, team, this.act(id, prise(arm)[0], o));
+    const tenue = arm === 'etendard' ? 'etendard' : type; if (corps?.etat === 1) return this.man(id, corps.m, lod, tenue, arm, team, corps.p); this.man(id, m, lod, tenue, arm, team, this.act(id, prise(arm)[0], o));
   }
   /** Choisit le geste d'un homme à pied. */
   act(id, set, o) {
     const C = A.h.clips, has = n => C[`${set}_${n}`] ? `${set}_${n}` : null, ph = hash(id * 17);
-    if (o.dead >= 0) return this.pose(id, A.h, ph > .45 ? 'mort_avant' : 'mort_arriere', o.dead * FPS * (.9 + ph * .3));
+    if (o.dead >= 0) return this.pose(id, A.h, (o.dos ?? ph > .45) ? 'mort_avant' : 'mort_arriere', o.dead * FPS * (.9 + ph * .3));
+    if (o.bas > 0) return this.pose(id, A.h, 'releve', Math.max(0, 1.3 - o.bas) * FPS); if (o.saut >= 0) return this.pose(id, A.h, 'releve', 15 + o.saut * 11);   // à terre ; réception d'un saut
+    if (o.grimpe != null) { const S = C[set + '_grimpe'] ? set : 'F'; return this.pose(id, A.h, S + '_grimpe', o.grimpe * C[S + '_grimpe'].n); } if (o.repousse) { const S = set === 'E' ? 'E' : 'F'; return this.pose(id, A.h, S + '_pousse', (o.t + ph * .5) * FPS); }
+    if (o.par < .5 && has('pare')) return this.pose(id, A.h, set + '_pare', (o.par + .14) * FPS);
     if (o.speed > .45) { const n = o.speed > 2.1 ? 'course' : 'marche', c = C[`${set}_${n}`]; return this.pose(id, A.h, `${set}_${n}`, (o.run / c.pas + ph) * c.n); }
     if (o.cheer) return this.pose(id, A.h, 'hourra', (o.t + ph * 3) * FPS);
-    const hit = o.mel || !has('tir') ? has('attaque') || has('tir') : has('tir');
-    if (hit && o.aim) { const lead = set === 'G' ? LEAD.G : hit.endsWith('tir') ? LEAD.tir : LEAD.attaque, c = C[hit], s = o.cd < lead && o.atk > .7 ? lead - o.cd : o.atk + lead; if (s >= 0 && s * FPS < c.n - 1) return this.pose(id, A.h, hit, s * FPS); if (has('recharge') && !o.mel && o.atk < 20) return this.pose(id, A.h, has('recharge'), (o.atk - .5) * FPS); }
+    let hit = o.mel || !has('tir') ? has('attaque') || has('tir') : has('tir'); const st = this.st.get(id); if (hit === 'F_tir' && !o.haut && hash(id * 53 + 1) < .42) hit = 'F_genou';   // le premier rang met un genou à terre
+    if (st && hit?.endsWith('attaque')) { const av = o.cd < LEAD.attaque && o.atk > .7; if (!st.coup || av && !st.av) { const V = ['', '2', '3'].filter(n => C[hit + n]); st.coup = hit + V[Math.floor(Math.random() * V.length)]; } st.av = av; hit = st.coup; }   // jamais deux fois le même coup
+    if (hit && o.aim) { const lead = set === 'G' ? LEAD.G : /tir|genou/.test(hit) ? LEAD.tir : LEAD.attaque, c = C[hit], s = o.cd < lead && o.atk > .7 ? lead - o.cd : o.atk + lead; if (s >= 0 && s * FPS < c.n - 1) return this.pose(id, A.h, hit, s * FPS); if (has('recharge') && !o.mel && o.atk < 20) return this.pose(id, A.h, has('recharge'), (o.atk - .5) * FPS); }
     const g = (o.aim || set === 'T' && o.fight) && has('garde'); return this.pose(id, A.h, g || `${set}_attente`, (o.t * (g ? 1 : .8 + ph * .4) + ph * 7) * FPS);
   }
   rider(type, arm, m, lod, team, o) {
@@ -186,7 +196,7 @@ export class Troops {
     if (dead) hp = this.pose(hid, H, 'mort', o.dead * FPS); else if (o.speed > .45) { const n = o.speed > 5 ? 'galop' : o.speed > 2.4 ? 'trot' : 'marche', st = { galop: 4.9, trot: 2.7, marche: 1.75 }[n], c = H.clips[n]; hp = this.pose(hid, H, n, (o.run / st + ph) * c.n); }
     else if (o.mel !== false && o.aim && set === 'CS' && o.atk < 1 && ph > .7) hp = this.pose(hid, H, 'attaque', o.atk * FPS); else hp = this.pose(hid, H, 'attente', (o.t * .8 + ph * 9) * FPS);
     const v = .8 + ph * .35, tint = [team.tint[0] * v, team.tint[1] * v, team.tint[2] * v]; this.add(this.lot('cheval', lod, 'cheval', 'c', [['cheval'], ['harnais'], ['crins']]), m, hp, tint, robe);
-    if (dead) { _r.makeTranslation(ph > .5 ? 1.25 : -1.25, 0, .5); return this.man(id, this._w2 = (this._w2 ??= new M4()).multiplyMatrices(m, _r), lod, type, arm, team, this.act(id, set, o)); }
+    if (dead && this.phys?.corps.get(id)?.etat === 1) { const c = this.phys.corps.get(id); return this.man(id, c.m, lod, type, arm, team, c.p); } if (dead) { _r.makeTranslation(ph > .5 ? 1.25 : -1.25, 0, .5); return this.man(id, this._w2 = (this._w2 ??= new M4()).multiplyMatrices(m, _r), lod, type, arm, team, this.act(id, set, o)); }
     const [sx, sy, sz] = A.J.c.siege; this.bone(H, hp, 2, _r); _r.multiply(_b.makeTranslation(sx, sz, -sy)); const w = (this._w2 ??= new M4()).multiplyMatrices(m, _r), C = A.h.clips; let p;
     const hit = C[set + '_tir'] ? set + '_tir' : set + '_attaque', lead = hit.endsWith('tir') ? LEAD.tir : LEAD.attaque, c = C[hit], s = o.cd < lead && o.atk > .6 ? lead - o.cd : o.atk + lead;
     if (o.aim && s >= 0 && s * FPS < c.n - 1) p = this.pose(id, A.h, hit, s * FPS); else if (o.speed > .45) { const n = o.speed > 2.4 ? 'course' : 'marche', k = C[`${set}_${n}`]; p = this.pose(id, A.h, `${set}_${n}`, (o.run / (o.speed > 5 ? 4.9 : o.speed > 2.4 ? 2.7 : 1.75) + ph) * k.n); } else p = this.pose(id, A.h, set + '_attente', (o.t + ph * 7) * FPS);
