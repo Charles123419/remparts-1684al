@@ -5,6 +5,7 @@ import { buildCastle, terre } from './castle3d.js';
 import { camp } from './camp.js';
 import { Troops, team } from './soldiers3d.js';
 import { Decor, Gravats } from './physique.js';
+import { boutonEcran } from './ecran.js';
 import { Sim, TICK, MAX_TICKS, MARCHES, SALVE, advance } from '../shared/sim.js';
 import { UNITS, TYPES, MAX_GROUPS, SIGNALS, ECHELLE, perceMur } from '../shared/rules.js';
 import { flagCanvas } from './flag.js';
@@ -99,7 +100,7 @@ export class BattleScene extends Stage {
     const r = this.root; r.replaceChildren(); r.hidden = false;
     const top = el('div', 'b-top'); this.tt = el('b', 'b-time'); const names = el('span', 'b-names', `${this.b.attName} attaque ${this.b.defName}`);
     this.bp = el('button', 'sm', 'Pause'); this.bp.onclick = () => this.pause(); this.bs = el('button', 'sm', '×1'); this.bs.onclick = () => { this.speed = this.speed === 1 ? 2 : this.speed === 2 && !this.live ? 4 : 1; this.bs.textContent = '×' + this.speed; };
-    top.append(this.tt, names); if (!this.co) top.append(this.bp, this.bs); if (!this.live || this.co) { const q = el('button', 'sm', 'Quitter'); q.onclick = () => this.co ? this.hooks.quit() : this.hooks.end(null); top.append(q); }
+    top.append(this.tt, names); if (!this.co) top.append(this.bp, this.bs); if (!this.live || this.co) { const q = el('button', 'sm', 'Quitter'); q.onclick = () => this.co ? this.hooks.quit() : this.hooks.end(null); top.append(q); } top.append(boutonEcran());
     this.bars = el('div', 'b-bars'); this.labels = el('div', 'b-labels'); this.msg = el('div', 'b-msg'); r.append(this.labels, top, this.msg); this.sigs = []; this.beams = []; this.names = []; this.pl = null;
     if (this.camp === 'D') names.textContent = `${this.b.attName} attaque ton château`; if (this.b.parts?.length > 1 && this.camp === 'A') { this.pl = el('div', 'b-parts'); r.append(this.pl); this.msg.classList.add('bas'); this.drawParts(); }
     if (this.live) {

@@ -118,6 +118,8 @@ Pour tout placer soi-même : **Château > Ouvrir le chantier**. Tout s'y fait au
 On ouvre le lien et on crée son compte : un pseudo et un mot de passe de 6 caractères au minimum. Si le pseudo est déjà pris (majuscules et accents ne comptent pas), le jeu le dit tout de suite et en propose trois autres.
 Une vidéo d'une minute explique ensuite le but et les règles ; on peut la passer, et la revoir dans Château. Puis on arrive sur la carte avec tous les autres joueurs. Un point vert montre ceux qui sont en ligne.
 Le navigateur se souvient du joueur. Depuis un autre appareil : « J'ai déjà un compte », puis pseudo et mot de passe. Il n'y a pas d'adresse e-mail, donc pas de « mot de passe oublié » : on en choisit un nouveau depuis un appareil encore connecté (Château, « Mon compte »), ce qui déconnecte les autres.
+Le bouton **Menu**, en haut à droite, permet de passer en grand écran (ou touche F), de couper le son, d'ouvrir son compte et de se déconnecter. Le château reste gardé. Sur iPhone, le grand écran passe par « Partager », puis « Sur l'écran d'accueil ».
+
 Le serveur ne garde qu'une empreinte du mot de passe (scrypt). En solo, le compte reste dans le navigateur de l'appareil. Les règles sont dans `shared/comptes.js`.
 
 ### Les châteaux de l'ordinateur

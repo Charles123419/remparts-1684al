@@ -6,6 +6,7 @@ import { Troops, team, loadTroops } from './soldiers3d.js';
 import { drawFlag, flagCanvas } from './flag.js';
 import { Workout, loadBrain } from './camera.js';
 import { api, DEMO } from './api.js';
+import { boutonEcran, estGrand, grandEcran, peutGrand } from './ecran.js';
 import { sfx, wake, isMute, setMute, musique, sansMusique, setMusique, ambiance, loin } from './audio.js';
 import { clanPage } from './clan.js';
 import { construire } from './build.js';
@@ -92,6 +93,8 @@ function go(v, sub) {
   if (v === 'carte') { sheet.hidden = true; refreshMap().then(() => { if (view === 'carte' && !(stage instanceof BattleScene) && !(stage instanceof MapScene)) setStage(new MapScene(R, map, pick, $('tags'), infos())); if (view === 'carte' && sub) flyTo(sub); }); return; }
   homeStage(v); if (v === 'clan') { sheet.hidden = false; clan.show(sub); return; } if (v === 'chateau' && sub !== 'journal') castlePanel(); if (v === 'armee') { if (sub) tab = sub; armyPanel(); } if (sub === 'journal') { view = v = 'journal'; Promise.all([refreshMap(), api.call('moi').then(r => setMe(r.me)).catch(() => {})]).then(() => view === 'journal' && journal()); }
 }
+$('h-menu').onclick = () => { if (!sheet.hidden && body.querySelector('.menu')) $('s-close').onclick(); else menu(); };
+$('auth').append(boutonEcran(() => refus()));
 for (const b of $('nav').querySelectorAll('[data-v]')) b.onclick = () => { sfx.clic(); if (view === b.dataset.v && !sheet.hidden && view !== 'carte') sheet.hidden = true; else go(b.dataset.v); };
 
 const page = chateauPage({ el, act, open, toast, fact: (a, b) => fact(a, b), me: () => me, stage: () => stage, batir, go, liste: () => castlePanel(), pompes: () => $('b-push').onclick(), cible });
@@ -117,7 +120,23 @@ function comptePanel() {
   open(false, el('h2', {}, 'Mon compte'), el('div', { class: 'box' }, el('b', {}, me.name), el('small', {}, sans ? 'Ton compte n’a pas encore de mot de passe. Choisis-en un pour ne jamais perdre ton château.' : DEMO ? 'Cette version se joue seul : ton compte est gardé dans ce navigateur, sur cet appareil.' : 'Sur un autre appareil, ouvre le jeu, touche « J’ai déjà un compte », puis écris ton pseudo et ton mot de passe.')),
     el('form', { class: 'compte', onsubmit: async e => { e.preventDefault(); const r = await act('motdepasse', { pass: champ.value }, 'Mot de passe enregistré.'); if (r) { compte = r.compte; comptePanel(); } } },
       el('input', { type: 'text', name: 'username', autocomplete: 'username', value: me.name, hidden: true, readOnly: true }), el('label', { htmlFor: 'c-pass' }, sans ? 'Mot de passe' : 'Nouveau mot de passe'), el('div', { class: 'passe' }, champ, voirPasse(champ, el('button', { type: 'button' }, 'Voir'))), el('p', { class: 'note' }, `${PASSE_MIN} caractères au minimum.${sans || DEMO ? '' : ' Tes autres appareils seront déconnectés.'}`), el('button', { class: 'main' }, sans ? 'Enregistrer' : 'Changer mon mot de passe')),
-    el('div', { class: 'row' }, !sans && el('button', { class: 'sm', onclick: async () => { if (!await act('sortie', {})) return; api.stop(); fresh = false; login(); } }, 'Me déconnecter'), el('button', { class: 'sm', onclick: () => go('chateau') }, 'Retour')));
+    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: sortir }, 'Me déconnecter'), el('button', { class: 'sm', onclick: menu }, 'Retour')));
+}
+/** Le menu, en haut à droite : grand écran, son, compte, déconnexion. */
+function menu() {
+  sfx.clic(); lacher(); page.fin(); const iPhone = !DEMO && /iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone, L = (t, f, p) => el('button', { class: 'sm', onclick: f, ...p }, t);
+  open(true, el('h2', {}, 'Menu'), el('div', { class: 'menu' },
+    peutGrand() && (() => { const b = L(estGrand() ? 'Quitter le grand écran' : 'Grand écran', async () => { if (!await grandEcran()) refus(); }); b.dataset.grand = ''; return b; })(),
+    L(isMute() ? 'Remettre le son' : 'Couper le son', e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; }), L(sansMusique() ? 'Remettre la musique' : 'Couper la musique', e => { setMusique(sansMusique()); e.target.textContent = sansMusique() ? 'Remettre la musique' : 'Couper la musique'; }),
+    L('Revoir la vidéo', () => film()), L('Mon compte', comptePanel), L('Me déconnecter', sortir, { class: 'sm dehors' })),
+    !peutGrand() && !navigator.standalone && el('p', { class: 'note' }, iPhone ? 'Grand écran sur iPhone : touche Partager, puis « Sur l’écran d’accueil ». Ouvre ensuite le jeu avec sa nouvelle icône.' : 'Le grand écran ne marche pas dans ce navigateur.'));
+}
+const refus = () => toast('Ton navigateur refuse le grand écran ici.', 'bad');
+/** Se déconnecter : on rassure d'abord, et on ne laisse jamais partir quelqu'un qui n'a pas de mot de passe. */
+function sortir() {
+  if (!compte.mdp) { comptePanel(); return toast('Choisis d’abord un mot de passe : sans lui, tu ne pourrais plus revenir dans ton château.', 'bad'); }
+  sfx.clic(); const nom = me.name; open(true, el('h2', {}, 'Te déconnecter ?'), el('p', {}, `Ton château et ton armée restent gardés. Pour revenir, il te faudra ton pseudo « ${nom} » et ton mot de passe.`),
+    el('div', { class: 'row' }, el('button', { class: 'main', onclick: async e => { e.target.disabled = true; if (!await act('sortie', {})) { e.target.disabled = false; return; } api.stop(); fresh = false; $('toasts').replaceChildren(); $('f-in').value = ''; login(); $('a-name').value = nom; $('a-pass').value = ''; $('a-err').textContent = ''; } }, 'Me déconnecter'), el('button', { class: 'sm', onclick: menu }, 'Rester')));
 }
 
 /** La vidéo « comment jouer » : après la création du compte, et quand on veut dans la page du château. */

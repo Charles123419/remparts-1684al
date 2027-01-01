@@ -6,6 +6,7 @@
 <meta name="claude:search" content="Jeu de stratégie en 3D situé en 1684 : on fait des pompes devant la caméra pour gagner de quoi recruter des soldats et agrandir son château fort. On place ses défenseurs, on attaque d'autres forts sur une grande carte et on commande ses bataillons en direct. Jeu de siège, château, armée et sport.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2b1114">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Remparts 1684"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
@@ -18,6 +19,7 @@
   <div class="who"><canvas id="h-flag" width="104" height="78" aria-hidden="true"></canvas><div><b id="h-name"></b><span id="h-castle"></span></div></div>
   <div class="purse" title="Pompes à dépenser"><b id="h-pts">0</b><span>pompes</span></div>
   <button id="h-shield" class="shield"><b></b><span></span></button>
+  <button id="h-menu" class="h-menu" aria-haspopup="dialog" aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button>
 </header>
 
 <form id="find" hidden role="search"><div><input id="f-in" type="search" placeholder="Chercher un joueur" aria-label="Pseudo du joueur à chercher sur la carte" autocomplete="off" enterkeyhint="search" maxlength="18"><button type="submit">Trouver</button></div><div id="f-list" hidden></div><div id="joueurs" hidden></div></form>
