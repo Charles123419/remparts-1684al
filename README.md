@@ -106,8 +106,10 @@ Pour tout placer soi-même : **Château > Ouvrir le chantier**. Tout s'y fait au
 
 ### Entrer dans le jeu
 
-On ouvre le lien, on écrit un pseudo, et on arrive sur la carte avec tous les autres joueurs. Un point vert montre ceux qui sont en ligne.
-Le navigateur se souvient du joueur. Pour revenir depuis un autre appareil, il faut le pseudo et le code secret (château, « Changer d'appareil »).
+On ouvre le lien et on crée son compte : un pseudo et un mot de passe de 6 caractères au minimum. Si le pseudo est déjà pris (majuscules et accents ne comptent pas), le jeu le dit tout de suite et en propose trois autres.
+Une vidéo d'une minute explique ensuite le but et les règles ; on peut la passer, et la revoir dans Château. Puis on arrive sur la carte avec tous les autres joueurs. Un point vert montre ceux qui sont en ligne.
+Le navigateur se souvient du joueur. Depuis un autre appareil : « J'ai déjà un compte », puis pseudo et mot de passe. Il n'y a pas d'adresse e-mail, donc pas de « mot de passe oublié » : on en choisit un nouveau depuis un appareil encore connecté (Château, « Mon compte »), ce qui déconnecte les autres.
+Le serveur ne garde qu'une empreinte du mot de passe (scrypt). En solo, le compte reste dans le navigateur de l'appareil. Les règles sont dans `shared/comptes.js`.
 
 ### Les châteaux de l'ordinateur
 
@@ -141,6 +143,7 @@ Tous les chiffres sont dans `shared/rules.js`.
 
 - `shared/` : règles, moteur de bataille, moteur du monde (utilisés par le serveur et par le navigateur)
 - `shared/plan.js` : les châteaux dessinés (prix, vérification, déplacements) ; `public/js/build.js` : l'écran « Construire » ; `public/js/vie.js` : les décors et ce qu'ils font
+- `public/art/comment-jouer.mp4` : la vidéo qui explique le jeu
 - `server/` : comptes, sauvegarde, triche, messages en direct
 - `public/js/` : 3D, bataille, caméra (`pushup.js` décide ce qui est une vraie pompe)
 - `public/js/musique.js` et `audio.js` : la musique et tous les sons, fabriqués par le navigateur

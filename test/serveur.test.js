@@ -15,10 +15,9 @@ test('l’adresse de la base est comprise même mal copiée', () => {
 test('comptes, triche et fichiers', async () => {
   const s = await boot({ file: ':memory:' }); try {
     const a = client(s), b = client(s); assert.equal((await a('moi')).code, 401);
-    const r = await a('inscription', { name: 'Zoé', pass: 'secret12' }); assert.equal(r.code, 200); assert.match(r.set, /HttpOnly; SameSite=Lax/); assert.equal(r.me.name, 'Zoé'); assert.ok(!JSON.stringify(r).includes('hash')); assert.match(r.secret, /^[a-z2-9]{10}$/, 'un code secret, sans rien demander');
-    assert.match((await b('inscription', { name: 'zoe', pass: 'secret12' })).error, /déjà pris/); assert.equal((await b('inscription', { name: '<b>' })).code, 400); assert.match((await b('inscription', { name: 'constructor' })).me.name, /constructor/); assert.match((await b('inscription', { name: 'constructor' })).error, /déjà pris/);
-    assert.equal((await b('connexion', { name: 'Zoé', pass: 'mauvais1' })).code, 400); assert.equal((await b('connexion', { name: '__proto__', pass: 'mauvais1' })).code, 400); assert.equal((await b('connexion', { name: 'ZOE', pass: ' ' + r.secret.slice(0, 5).toUpperCase() + '-' + r.secret.slice(5) })).code, 200, 'le code, écrit comme on veut');
-    const neuf = (await a('code')).secret; assert.equal((await b('connexion', { name: 'Zoé', pass: r.secret })).code, 400, 'l’ancien code ne marche plus'); assert.equal((await b('connexion', { name: 'Zoé', pass: neuf })).code, 200); assert.equal((await client(s)('code')).code, 401);
+    const r = await a('inscription', { name: 'Zoé', pass: 'secret12' }); assert.equal(r.code, 200); assert.match(r.set, /HttpOnly; SameSite=Lax/); assert.equal(r.me.name, 'Zoé'); assert.ok(!JSON.stringify(r).includes('hash'));
+    assert.match((await b('inscription', { name: 'zoe', pass: 'secret12' })).error, /déjà pris/); assert.equal((await b('inscription', { name: '<b>' })).code, 400); assert.match((await b('inscription', { name: 'constructor', pass: 'secret12' })).me.name, /constructor/); assert.match((await b('inscription', { name: 'constructor', pass: 'secret12' })).error, /déjà pris/);
+    assert.equal((await b('connexion', { name: 'Zoé', pass: 'mauvais1' })).code, 400); assert.equal((await b('connexion', { name: '__proto__', pass: 'mauvais1' })).code, 400); assert.equal((await b('connexion', { name: ' ZOE ', pass: 'secret12' })).me.name, 'Zoé'); assert.equal((await client(s)('motdepasse', { pass: 'nouveau12' })).code, 401);
     await a('seance'); const t = await a('pompes', { reps: Array(40).fill({ d: 600, min: 80, max: 170 }) }); assert.ok(t.ok <= 3, 'crédité ' + t.ok);
     assert.equal((await a('constructor')).code, 404); assert.equal((await a('moi', {}, { 'Content-Type': 'text/plain' })).code, 415);
     const map = (await a('carte')).map; assert.ok(map.length > 6); assert.ok(map.every(p => !p.army && !p.defense), 'la carte ne révèle pas la défense');
@@ -49,8 +48,8 @@ test('armes, drapeau et amis passent par le serveur', async () => {
 });
 test('tout est gardé après un redémarrage', async () => {
   const url = process.env.TEST_DATABASE_URL, dir = mkdtempSync(join(tmpdir(), 'remparts-')), o = url ? { url } : { file: join(dir, 'x.db') }, n = 'Léo' + Date.now().toString(36).slice(-5); try {
-    let s = await boot(o); const a = client(s); const { secret } = await a('inscription', { name: n }); const id = (await a('moi')).me.id; s.game.p[id].pts = 77; s.game.p[id].four = 2; s.game.recruit(id, 'cavalier', 2); await s.stop();
-    s = await boot(o); const b = client(s), r = await b('connexion', { name: n, pass: secret }); assert.equal(r.me.pts, 47); assert.equal(r.me.army.cavalier, 2); assert.equal((await b('moi', {}, { cookie: a.cookie() })).me.id, id, 'la session tient aussi'); await s.stop();
+    let s = await boot(o); const a = client(s); await a('inscription', { name: n, pass: 'secret12' }); const id = (await a('moi')).me.id; s.game.p[id].pts = 77; s.game.p[id].four = 2; s.game.recruit(id, 'cavalier', 2); await s.stop();
+    s = await boot(o); const b = client(s), r = await b('connexion', { name: n, pass: 'secret12' }); assert.equal(r.me.pts, 47); assert.equal(r.me.army.cavalier, 2); assert.equal((await b('moi', {}, { cookie: a.cookie() })).me.id, id, 'la session tient aussi'); await s.stop();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test('sans direct, la relève apporte les nouvelles une seule fois', async () => {

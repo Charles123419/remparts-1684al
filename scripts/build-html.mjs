@@ -13,7 +13,7 @@ for (const [k, b] of F) if (/^(js|shared|vendor\/three)\//.test(k)) {
   const s = b.toString().replace(/(\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.\.?\/[^'"]+)\2/g, (m, a, q, p) => { const r = posix.join(posix.dirname(k), p); if (!F.has(r)) throw new Error(`${k} : ${p} introuvable`); return `${a}${q}r/${r}${q}`; }); F.set(k, Buffer.from(s));
 }
 const police = { fell: 'im-fell-english-sc', alegreya: 'alegreya-sans' }, css = readFileSync('public/style.css', 'utf8').replace(/url\(vendor\/(\w+)\/([^)]+)\)/g, (m, d, f) => `url(data:font/woff2;base64,${readFileSync(`node_modules/@fontsource/${police[d]}/files/${f}`).toString('base64')})`);
-const type = k => ({ js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', webp: 'image/webp', json: 'application/json' })[k.split('.').pop()] || 'application/octet-stream';
+const type = k => ({ js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', webp: 'image/webp', mp4: 'video/mp4', json: 'application/json' })[k.split('.').pop()] || 'application/octet-stream';
 let kids = ''; for (const [k, b] of F) { const z = gzipSync(b, { level: 9 }), p = z.length < b.length * .95; kids += `<script type="text/plain" data-f="${k}" data-t="${type(k)}"${p ? ' data-z' : ''}>${(p ? z : b).toString('base64')}</script>\n`; }
 
 const start = `(async () => {

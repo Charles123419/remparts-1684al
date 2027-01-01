@@ -10,6 +10,7 @@ import { sfx, wake, isMute, setMute, musique, sansMusique, setMusique, ambiance,
 import { clanPage } from './clan.js';
 import { construire } from './build.js';
 import { chateauPage } from './chateau.js';
+import { PASSE_MIN } from '../shared/comptes.js';
 import { MODELES, TAILLE, PAS, garnir, verifier } from '../shared/plan.js';
 import { RANGS } from '../shared/seigneurs.js';
 import { DEVANT, solLibre, posteDe, places, deplace } from '../shared/placer.js';
@@ -33,7 +34,7 @@ let chantier = null;
 function setStage(st) { chantier?.stop(); stage?.free(); stage = st; fit(); framing(); }
 let last = performance.now(), slow = 0;
 function frame(t) {
-  requestAnimationFrame(frame); const raw = (t - last) / 1000, dt = Math.min(.1, raw); last = t; if (!stage || document.hidden || !$('work').hidden) return;
+  requestAnimationFrame(frame); const raw = (t - last) / 1000, dt = Math.min(.1, raw); last = t; if (!stage || document.hidden || !$('work').hidden || !$('film').hidden) return;
   stage.update(dt, t / 1000); stage?.render(); queue.shift()?.();
   // Si l'appareil peine, on baisse un peu la finesse de l'image.
   if (raw < .5) { slow = slow * .97 + (raw > .034 ? 1 : 0) * .03; if (slow > .7) { if (stage.image.baisse()) slow = 0; else if (ratio > .8) { ratio = Math.max(.8, ratio * .8); slow = 0; fit(); } } }
@@ -52,7 +53,7 @@ function setMe(m) {
 addEventListener('pointerdown', wake, true); addEventListener('keydown', wake, true); addEventListener('click', e => { if (e.target.closest?.('button')) sfx.clic(); }, true);
 const NATURE = [[() => sfx.piou(), .5, 5], [() => sfx.corbeau(), .16, 2], [() => sfx.vent(), .3, 2], [() => sfx.cloche(), .12, 1], [() => sfx.enclume(), .12, 1], [() => sfx.hennir(), .14, 1], [() => sfx.ouaf(), .1, 1], [() => sfx.cot(), .14, 1]]; let bruitA = 0;
 setInterval(() => {
-  const sport = !$('work').hidden, bat = stage instanceof BattleScene; musique(document.hidden ? null : bat || sport ? 'combat' : 'calme', sport ? .4 : bat ? .62 : 1); if (bat) return; if (sport || document.hidden || !stage) return ambiance(null);
+  const sport = !$('work').hidden, bat = stage instanceof BattleScene; musique(document.hidden || !$('film').hidden ? null : bat || sport ? 'combat' : 'calme', sport ? .4 : bat ? .62 : 1); if (bat) return; if (sport || document.hidden || !$('film').hidden || !stage) return ambiance(null);
   const pluie = stage.light?.pluie ? 1 : 0; ambiance({ melee: 0, pluie }); const t = performance.now(); if (t < bruitA) return; bruitA = t + 3500 + Math.random() * 8000; let r = Math.random() * 14; for (const [f, v, p] of NATURE) if ((r -= p) < 0) { if (!(pluie && p === 5)) loin(f, v); break; }
 }, 700);
 let warned = false;
@@ -104,17 +105,26 @@ function castlePanel() {
     me.guests.length > 0 && el('div', { class: 'box' }, el('b', {}, 'Renforts de tes amis'), ...me.guests.map(g => el('small', {}, `${g.name} : ${TYPES.filter(t => g.n[t]).map(t => low(t, g.n[t])).join(', ')}`))),
     el('h3', {}, 'Le reste'), el('button', { class: 'sm', onclick: invite }, 'Placer mes soldats'), el('button', { class: 'sm', onclick: () => go('chateau', 'journal') }, 'Journal et classement'), el('div', { class: 'facts' }, fact(`${hommes(me.army)}/${me.cap}`, 'soldats'), fact(count(defenders(me.defense)) + me.guests.reduce((n, g) => n + count(g.n), 0), 'en défense'), fact(me.glory, 'gloire')),
     el('button', { class: 'sm flagbtn', onclick: () => flagPanel() }, flagCanvas(me.flag, 60, 45), 'Changer mon drapeau'),
-    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; } }, isMute() ? 'Remettre le son' : 'Couper le son'), el('button', { class: 'sm', onclick: e => { setMusique(sansMusique()); e.target.textContent = sansMusique() ? 'Remettre la musique' : 'Couper la musique'; } }, sansMusique() ? 'Remettre la musique' : 'Couper la musique'), el('button', { class: 'sm', onclick: credits }, 'Crédits'), !DEMO && el('button', { class: 'sm', onclick: codePanel }, 'Changer d’appareil'))]);
+    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: e => { setMute(!isMute()); e.target.textContent = isMute() ? 'Remettre le son' : 'Couper le son'; } }, isMute() ? 'Remettre le son' : 'Couper le son'), el('button', { class: 'sm', onclick: e => { setMusique(sansMusique()); e.target.textContent = sansMusique() ? 'Remettre la musique' : 'Couper la musique'; } }, sansMusique() ? 'Remettre la musique' : 'Couper la musique'), el('button', { class: 'sm', onclick: credits }, 'Crédits'), el('button', { class: 'sm', onclick: () => film() }, 'Revoir la vidéo'), el('button', { class: 'sm', onclick: comptePanel }, 'Mon compte'))]);
 }
 const fact = (a, b) => el('div', {}, el('b', {}, a), el('span', {}, b));
 
-/** Le code secret : pour retrouver son château sur un autre appareil, ou si le lien du jeu change. */
-const garde = { lit: () => { try { return localStorage.getItem('code:' + me.id); } catch { return null; } }, met: (id, c) => { try { localStorage.setItem('code:' + id, c); } catch {} } }, beau = c => c.slice(0, 5) + '-' + c.slice(5);
-async function codePanel() {
-  sfx.clic(); let c = garde.lit(); if (!c) { const r = await act('code', {}); if (!r) return; c = r.secret; garde.met(me.id, c); }
-  open(false, el('h2', {}, 'Ton code secret'), el('p', { class: 'code' }, beau(c)), el('p', { class: 'note' }, `Sur un autre appareil, ouvre le lien du jeu, touche « J’ai déjà un château », puis écris ton pseudo (${me.name}) et ce code. Ne le montre à personne.`),
-    el('button', { class: 'main', onclick: async () => { try { await navigator.clipboard.writeText(beau(c)); toast('Code copié.', 'good'); } catch { toast('Copie impossible : note-le sur un papier.'); } } }, 'Copier le code'),
-    el('div', { class: 'row' }, el('button', { class: 'sm', onclick: async () => { const r = await act('code', {}, 'Nouveau code. L’ancien ne marche plus.'); if (r) { garde.met(me.id, r.secret); codePanel(); } } }, 'Changer le code'), el('button', { class: 'sm', onclick: async () => { await act('sortie', {}); api.stop(); fresh = false; login(); } }, 'Quitter ce château'), el('button', { class: 'sm', onclick: () => go('chateau') }, 'Retour')));
+/** Le compte : changer de mot de passe, ou se déconnecter. */
+let compte = { mdp: true };
+const voirPasse = (champ, b) => { b.onclick = () => { const v = champ.type === 'password'; champ.type = v ? 'text' : 'password'; b.textContent = v ? 'Cacher' : 'Voir'; b.setAttribute('aria-pressed', v); champ.focus(); }; return b; };
+function comptePanel() {
+  sfx.clic(); const champ = el('input', { type: 'password', id: 'c-pass', name: 'password', autocomplete: 'new-password', autocapitalize: 'none', spellcheck: false, maxLength: 100, minLength: PASSE_MIN, required: true }), sans = !compte.mdp;
+  open(false, el('h2', {}, 'Mon compte'), el('div', { class: 'box' }, el('b', {}, me.name), el('small', {}, sans ? 'Ton compte n’a pas encore de mot de passe. Choisis-en un pour ne jamais perdre ton château.' : DEMO ? 'Cette version se joue seul : ton compte est gardé dans ce navigateur, sur cet appareil.' : 'Sur un autre appareil, ouvre le jeu, touche « J’ai déjà un compte », puis écris ton pseudo et ton mot de passe.')),
+    el('form', { class: 'compte', onsubmit: async e => { e.preventDefault(); const r = await act('motdepasse', { pass: champ.value }, 'Mot de passe enregistré.'); if (r) { compte = r.compte; comptePanel(); } } },
+      el('input', { type: 'text', name: 'username', autocomplete: 'username', value: me.name, hidden: true, readOnly: true }), el('label', { htmlFor: 'c-pass' }, sans ? 'Mot de passe' : 'Nouveau mot de passe'), el('div', { class: 'passe' }, champ, voirPasse(champ, el('button', { type: 'button' }, 'Voir'))), el('p', { class: 'note' }, `${PASSE_MIN} caractères au minimum.${sans || DEMO ? '' : ' Tes autres appareils seront déconnectés.'}`), el('button', { class: 'main' }, sans ? 'Enregistrer' : 'Changer mon mot de passe')),
+    el('div', { class: 'row' }, !sans && el('button', { class: 'sm', onclick: async () => { if (!await act('sortie', {})) return; api.stop(); fresh = false; login(); } }, 'Me déconnecter'), el('button', { class: 'sm', onclick: () => go('chateau') }, 'Retour')));
+}
+
+/** La vidéo « comment jouer » : après la création du compte, et quand on veut dans la page du château. */
+function film() {
+  const f = $('film'), v = $('v-film'), ok = $('v-ok'); $('v-err').textContent = ''; ok.textContent = 'Passer la vidéo'; const u = 'art/comment-jouer.mp4'; if (!v.src) { v.src = window.REMPARTS_SEUL?.(u) || u; v.poster = window.REMPARTS_SEUL?.('art/comment-jouer.webp') || 'art/comment-jouer.webp'; }
+  f.hidden = false; v.muted = isMute(); v.currentTime = 0; ok.focus({ preventScroll: true }); musique(null); ambiance(null); v.play().catch(() => {});   // refusé par le navigateur : le bouton de lecture reste affiché
+  return new Promise(fin => { const ferme = () => { v.pause(); f.hidden = true; removeEventListener('keydown', echap); fin(); }, echap = e => { if (e.key === 'Escape') ferme(); }; addEventListener('keydown', echap); ok.onclick = ferme; v.onended = () => { ok.textContent = 'À moi de jouer !'; }; v.onplay = () => { ok.textContent = 'Passer la vidéo'; }; v.onerror = () => { $('v-err').textContent = 'La vidéo ne se lance pas ici. Tu peux jouer : les missions t’expliquent tout.'; ok.textContent = 'Jouer'; }; });
 }
 
 const credits = () => open(false, el('h2', {}, 'Crédits'), ...[
@@ -359,10 +369,30 @@ const SHOW = { name: '', color: '#1f479b', flag: { p: 'semis', a: 'azur', b: 'or
 function login() {
   chantier?.stop(); page.fin(); me = null; page.guide(); $('menace').hidden = $('hud').hidden = $('nav').hidden = sheet.hidden = $('find').hidden = true; $('auth').hidden = false; if (!(stage instanceof HomeScene) || stage.me !== SHOW) setStage(new HomeScene(R, SHOW, { show: true })); form();
 }
-function form() { $('a-ok').textContent = fresh ? 'Jouer' : 'Retrouver mon château'; $('a-swap').textContent = fresh ? 'J’ai déjà un château' : 'Je suis nouveau'; $('a-swap').hidden = DEMO; $('a-passbox').hidden = fresh; $('a-pass').required = !fresh; $('a-sub').textContent = DEMO ? 'Démo solo : ton château contre l’ordinateur, sur cet appareil.' : fresh ? 'Choisis un pseudo et retrouve tes amis sur la carte.' : 'Ton code est dans ton château, bouton « Changer d’appareil ». Un ancien mot de passe marche aussi.'; }
+function form() {
+  $('a-ok').textContent = fresh ? 'Créer mon compte' : 'Me connecter'; $('a-swap').textContent = fresh ? 'J’ai déjà un compte' : 'Je suis nouveau'; $('a-pass').autocomplete = fresh ? 'new-password' : 'current-password'; $('a-pass').minLength = fresh ? PASSE_MIN : 0;
+  $('a-sub').textContent = !fresh ? 'Content de te revoir ! Ton château t’attend.' : DEMO ? 'Version solo : crée ton compte sur cet appareil et joue contre l’ordinateur.' : 'Crée ton compte et retrouve tes amis sur la carte.';
+  $('a-note').textContent = fresh ? `${PASSE_MIN} caractères au minimum. Retiens-le bien : il te redonne ton château${DEMO ? '' : ' sur tous tes appareils'}.` : DEMO ? '' : 'Oublié ? Sur un appareil où tu es encore connecté, va dans Château, puis « Mon compte ».'; $('a-note').hidden = !$('a-note').textContent; verifie();
+}
+// Pendant qu'on écrit, on dit tout de suite si le pseudo est libre, et on en propose d'autres s'il est pris.
+let verif = 0, attente;
+function verifie() {
+  const n = $('a-name').value.trim(), z = $('a-libre'), moi = ++verif; clearTimeout(attente); z.replaceChildren(); z.className = ''; z.hidden = !fresh; if (!fresh || n.length < 2) return;
+  attente = setTimeout(async () => {
+    let r; try { r = await api.call('libre', { name: n }); } catch (e) { r = e.net ? null : { mot: e.message }; } if (moi !== verif || !r) return; z.className = r.libre ? 'ok' : 'ko';
+    z.replaceChildren(el('span', {}, r.libre ? 'Ce pseudo est libre.' : r.mot || 'Ce pseudo est déjà pris.'), ...(r.idees || []).map(q => el('button', { type: 'button', class: 'sm', onclick: () => { $('a-name').value = q; $('a-name').oninput(); $('a-pass').focus(); } }, q))); framing();
+  }, 300);
+}
+$('a-name').oninput = () => { $('a-err').textContent = ''; verifie(); }; voirPasse($('a-pass'), $('a-voir'));
 $('a-swap').onclick = () => { fresh = !fresh; $('a-err').textContent = ''; form(); };
-$('a-form').onsubmit = async e => { e.preventDefault(); wake(); $('a-ok').disabled = true; $('a-err').textContent = ''; try { const r = await api.call(fresh ? 'inscription' : 'connexion', { name: $('a-name').value, pass: $('a-pass').value }); $('a-pass').value = ''; if (r.secret) garde.met(r.me.id, r.secret); enter(r.me, fresh); if (r.note) toast('Le lien change à chaque lancement du jeu : note ton code secret pour revenir.', '', ['Voir mon code', codePanel]); } catch (x) { $('a-err').textContent = x.message; } finally { $('a-ok').disabled = false; } };
-function enter(m, isNew) {
+$('a-form').onsubmit = async e => {
+  e.preventDefault(); wake(); $('a-ok').disabled = true; $('a-err').textContent = ''; const neuf = fresh;
+  try {
+    const r = await api.call(neuf ? 'inscription' : 'connexion', { name: $('a-name').value, pass: $('a-pass').value }); $('a-pass').value = ''; if ($('a-pass').type === 'text') $('a-voir').click(); compte = r.compte; enter(r.me); if (!neuf) return;
+    await film(); toast('Bienvenue ! Ton château est en rouge. Il est protégé 20 minutes.', 'good'); if (r.note) toast('Le lien du jeu change à chaque lancement : ton pseudo et ton mot de passe te redonnent ton château.');
+  } catch (x) { $('a-err').textContent = x.message; if (/déjà pris/.test(x.message)) { verifie(); $('a-name').select(); } } finally { $('a-ok').disabled = false; }
+};
+function enter(m) {
   $('auth').hidden = true; $('hud').hidden = $('nav').hidden = false; chantier?.stop(); stage?.free(); stage = null; setMe(m); clan.reset(); go('carte'); clan.load(); let q;
   api.listen(e => {
     const co = stage instanceof BattleScene && stage.co && stage.b.id === e.b ? stage : null, inFight = stage instanceof BattleScene;
@@ -375,10 +405,10 @@ function enter(m, isNew) {
   });
   // Page fermée en pleine bataille : on la termine avec les ordres déjà donnés.
   if (m.attacking && m.live) watch(m.attacking); else if (m.attacking) api.call('ordres', { id: m.attacking, list: [], done: true }).then(r => { setMe(r.me); const e = r.me.log[0]; toast(`Ta bataille s’est finie sans toi : ${r.res.win ? 'victoire' : 'défaite'} contre ${e.who}. Tu peux la revoir dans le journal.`, r.res.win ? 'good' : 'bad'); }).catch(() => {});
-  if (isNew) toast('Bienvenue ! Ton château est en rouge. Il est protégé 20 minutes.', 'good');
+  if (!compte.mdp) toast('Choisis un mot de passe pour ne jamais perdre ton château.', '', ['Choisir', comptePanel]);
 }
 const part = [0, 0], bar = i => v => { part[i] = v; $('b-bar').style.transform = `scaleX(${part[0] * .6 + part[1] * .4})`; };
 try { await Promise.all([loadDecor(bar(0)), loadTroops(bar(1))]); } catch { $('b-txt').textContent = 'Le jeu n’a pas pu se charger. Vérifie ta connexion et recharge la page.'; throw new Error('chargement impossible'); }
 $('b-txt').textContent = 'La garnison prend position…'; await new Promise(r => setTimeout(r, 30)); requestAnimationFrame(frame);
-try { enter((await api.call('moi')).me); } catch (e) { login(); if (e.net) $('a-err').textContent = e.message; }
+try { const r = await api.call('moi'); compte = r.compte; enter(r.me); } catch (e) { login(); if (e.net) $('a-err').textContent = e.message; }
 $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 500); window.__ready = true; window.__stage = () => stage;
